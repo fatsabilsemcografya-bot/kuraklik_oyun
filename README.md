@@ -1,0 +1,22 @@
+# Çağlar Boyunca Kuraklıklar (MÖ 1200 – Günümüz)
+
+İlk Çağ'dan Günümüze küresel kuraklıkları, su mühendisliğini ve medeniyetlerin hayatta kalma mücadelesini konu alan **Godot 4 (3D Forward+)** tarihsel strateji ve macera oyunu.
+
+## Özellikler
+- **4 Tarihsel Kuraklık Çağı ve 12 Oynanabilir Karakter:**
+  - **İlk Çağ (MÖ 1200 – MÖ 700):** İyonyalı Balıkçı Glaukos, Urartulu Taş ve Kanal Ustası Argişti, Hititli Yönetici Туdhaliya
+  - **Orta Çağ (MS 800 – 1300):** Selçuklu Su Nazırı Sungur Bey, Maya Gökbilimcisi Itzamna, Endülüslü Su Mühendisi İbn Bassal
+  - **Yeni Çağ (1550 – 1900):** Osmanlı Kadısı Mahmud Efendi, Anadolu Tohum Koruyucusu Elif Ana, Buhar ve Su Mühendisi Hasan Bey
+  - **Günümüz (2000 – Gelecek):** İklim Kriz Yöneticisi Dr. Deniz, Rejeneratif Tarım Mühendisi Başak, Tuzdan Arındırma Uzmanı Kaan
+- **3D Yaşayan Yerleşimler:** Konaklama Mahallesi, Çalışma Sahası, Canlı Pazar ve Pazarlık Meydanı, Toplumsal Meydan ve medeniyete özgü hareketli NPC'ler.
+- **Oynanış Mekanikleri:**
+  - `WASD` veya `Sol Tık` ile akıcı 3. şahıs hareket ve `SpringArm3D` kamera
+  - Fare + Klavye destekli **Balık Tutma** mini-oyunu
+  - Kuraklığa dayanıklı **Tarla İşleme & Ürün Seçimi** (ekim, sulama, hasat)
+  - **Dinamik Kuraklık Pazarı:** Ürün fiyatlandırma, NPC müşteri teklifleri ve pazarlık
+  - **4×5 Grid Envanter & 4×4 Ev Sandığı / Ev Stoğu** (pasif kuraklık koruması)
+  - **2 Turlu Stratejik İkili Diyaloglar** ve tarihsel soy zinciri (başarısız olan karakterlerin tarihten silinmesi)
+
+## Çalıştırma
+- **Godot Engine 4.x (4.7+ önerilir)** ile `project.godot` dosyasını açarak veya Windows üzerinde `OYUNU_BASLAT.bat` betiğini çalıştırarak doğrudan başlatabilirsiniz.
+- Ayrıntılı tasarım dokümanı için: [OYUN_TASARIM_BELGESI.md](OYUN_TASARIM_BELGESI.md)

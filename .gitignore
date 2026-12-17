@@ -1,0 +1,16 @@
+# Godot 4+ specific ignores
+.godot/
+.nomedia
+
+# Temporary & OS files
+*.tmp
+*~
+Thumbs.db
+.DS_Store
+Desktop.ini
+
+# Builds / exports
+build/
+export/
+*.exe
+*.pck
