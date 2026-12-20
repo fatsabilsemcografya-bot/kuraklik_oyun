@@ -2556,6 +2556,7 @@ func _build_fishing_window() -> void:
 
 	fish_track_area = Control.new()
 	fish_track_area.custom_minimum_size = Vector2(580, 74)
+	fish_track_area.clip_contents = true
 	track_frame.add_child(fish_track_area)
 
 	var water_bg := ColorRect.new()
@@ -2846,7 +2847,7 @@ func _refresh_farm_window() -> void:
 		row.add_child(rhb)
 
 		var ic := TextureRect.new()
-		ic.texture = GameData.get_item_icon(str(crop.get("yield_item", "barley_ration")))
+		ic.texture = GameData.load_texture_safe(str(crop.get("icon_path", "res://assets/textures/icons/icon_barley_ration.svg")))
 		ic.custom_minimum_size = Vector2(40, 40)
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -2856,15 +2857,18 @@ func _refresh_farm_window() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rhb.add_child(info)
 		info.add_child(_make_label(str(crop.get("name", "Ürün")), 14, Color(1.0, 1.0, 1.0), 1))
+		var coin_bonus := int(crop.get("bonus_coins", 0))
+		var coin_txt := (" + %d Sikke" % coin_bonus) if coin_bonus > 0 else ""
 		info.add_child(_make_label(
-			"%s  •  Su: -%d  •  Süre: %d sn  •  Hasat: +%d Gıda & %dx Ürün" % [
+			"%s  •  Su: -%d  •  Süre: %d sn  •  Hasat: +%d Gıda, %dx Ürün%s" % [
 				str(crop.get("desc", "")),
 				int(crop.get("water_cost", 4)),
-				int(crop.get("grow_time", 18)),
-				int(crop.get("food_gain", 12)),
-				int(crop.get("yield_qty", 1)),
+				int(crop.get("duration", 14)),
+				int(crop.get("bonus_food", 12)),
+				int(crop.get("reward_qty", 1)),
+				coin_txt
 			],
-			12, Color(0.80, 0.92, 0.86), 1
+			12, Color(0.84, 0.90, 0.82), 1
 		))
 
 		var plant_btn := Button.new()
@@ -2892,7 +2896,8 @@ func _update_farm_progress_live() -> void:
 		return
 
 	var crop: Dictionary = GameData.farm_crops_db.get(cid, {})
-	var prog: float = float(GameData.farm_state.get("progress", 0.0))
+	var dur: float = maxf(1.0, float(GameData.farm_state.get("duration", 14.0)))
+	var prog: float = clampf(float(GameData.farm_state.get("progress", 0.0)) / dur, 0.0, 1.0)
 	var watered: bool = bool(GameData.farm_state.get("watered", false))
 	var ready: bool = bool(GameData.farm_state.get("ready", false))
 	farm_prog_bar.value = prog * 100.0
