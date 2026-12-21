@@ -1,6 +1,9 @@
 extends Node
 
-## Ana Oyun Akışı, Yumuşak Konuşma Balonları, Sağ Tık Bağlam Penceresi, 4x5 Gridli Envanter ve 4x4 Gridli Ev Sandığı Yöneticisi
+const CityMinimapControl = preload("res://scripts/CityMinimapControl.gd")
+const RemotePlayer3D = preload("res://scripts/RemotePlayer3D.gd")
+
+## Ana Oyun Akışı, Büyük Şehir Radarı, Online Çok Oyunculu Lobi/Sohbet, Parşömen Konuşma Balonları ve Grid Envanter Yöneticisi
 
 var world_controller: WorldController
 var ui_layer: CanvasLayer
@@ -134,6 +137,22 @@ var btn_farm_harvest: Button
 # Kompleks 2 Turlu Diyalog Durumu
 var active_dialogue_npc: Dictionary = {}
 
+# Büyük Şehir Mini-Haritası ve Online Çok Oyunculu Arayüzü
+var city_minimap: Control
+var btn_online_hud: Button
+var online_backdrop: ColorRect
+var online_status_lbl: Label
+var online_name_edit: LineEdit
+var online_room_edit: LineEdit
+var online_ip_edit: LineEdit
+var online_port_spin: SpinBox
+var online_ws_check: CheckButton
+var online_lan_vbox: VBoxContainer
+var online_roster_vbox: VBoxContainer
+var hud_chat_panel: PanelContainer
+var hud_chat_log: RichTextLabel
+var hud_chat_input: LineEdit
+
 
 func _ready() -> void:
 	world_controller = WorldController.new()
@@ -164,6 +183,11 @@ func _ready() -> void:
 	world_controller.farm_station_opened.connect(func(_fm): _open_farm_window())
 	world_controller.market_buyer_offer_arrived.connect(_on_market_buyer_offer)
 
+	MultiplayerManager.connection_state_changed.connect(_on_online_state_changed)
+	MultiplayerManager.players_roster_changed.connect(_refresh_online_window_lists)
+	MultiplayerManager.lan_rooms_updated.connect(func(_r): _refresh_online_window_lists())
+	MultiplayerManager.chat_message_received.connect(_on_online_chat_received)
+
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "UILayer"
 	add_child(ui_layer)
@@ -177,6 +201,7 @@ func _ready() -> void:
 	_build_offer_window()
 	_build_fishing_window()
 	_build_farm_window()
+	_build_online_window()
 	_build_modal_layer()
 
 	_show_screen("menu")
@@ -185,7 +210,11 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if hud_screen and hud_screen.visible and not modal_backdrop.visible:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
-			if fishing_backdrop.visible:
+			if online_backdrop and online_backdrop.visible:
+				_close_online_window()
+				get_viewport().set_input_as_handled()
+				return
+			elif fishing_backdrop.visible:
 				_close_fishing_window()
 				get_viewport().set_input_as_handled()
 				return
@@ -193,6 +222,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_close_farm_window()
 				get_viewport().set_input_as_handled()
 				return
+		if hud_chat_input and hud_chat_input.has_focus():
+			return
 		if event.is_action_pressed("toggle_market") and not storage_backdrop.visible and not offer_backdrop.visible and not fishing_backdrop.visible and not farm_backdrop.visible:
 			if market_backdrop.visible:
 				_close_market_window()
@@ -237,6 +268,9 @@ func _process(delta: float) -> void:
 	if farm_backdrop and farm_backdrop.visible:
 		_update_farm_progress_live()
 
+	if city_minimap and hud_screen and hud_screen.visible:
+		city_minimap.queue_redraw()
+
 	_update_projected_speech_and_hover(delta)
 
 
@@ -258,6 +292,8 @@ func _update_projected_speech_and_hover(delta: float) -> void:
 		var head_pos := active_bubble_node.global_position + Vector3(0.0, 2.38, 0.0)
 		if active_bubble_node is NPC3D:
 			head_pos = (active_bubble_node as NPC3D).get_head_world_pos()
+		elif active_bubble_node is RemotePlayer3D:
+			head_pos = (active_bubble_node as RemotePlayer3D).get_head_world_pos()
 		if not cam.is_position_behind(head_pos):
 			var sp := cam.unproject_position(head_pos)
 			speech_bubble_panel.visible = true
@@ -403,6 +439,8 @@ func _show_screen(mode: String) -> void:
 		fishing_active = false
 	if farm_backdrop:
 		farm_backdrop.visible = false
+	if online_backdrop:
+		online_backdrop.visible = false
 	if context_popup:
 		context_popup.visible = false
 
@@ -1083,10 +1121,17 @@ func _build_menu_screen() -> void:
 	)
 	btn_box.add_child(btn_browse)
 
+	var btn_online_menu := Button.new()
+	btn_online_menu.text = "🌐   Online Çok Oyunculu (Oda Kur / Katıl)"
+	btn_online_menu.custom_minimum_size = Vector2(360, 48)
+	_style_button(btn_online_menu, Color(0.14, 0.28, 0.22, 0.95), Color(0.46, 0.84, 0.66), 15, 16)
+	btn_online_menu.pressed.connect(_open_online_window)
+	btn_box.add_child(btn_online_menu)
+
 	var btn_help := Button.new()
 	btn_help.text = "📜   Oynanış Rehberi"
-	btn_help.custom_minimum_size = Vector2(360, 44)
-	_style_button(btn_help, Color(0.14, 0.13, 0.12, 0.90), Color(0.62, 0.52, 0.36), 15, 16)
+	btn_help.custom_minimum_size = Vector2(360, 42)
+	_style_button(btn_help, Color(0.14, 0.13, 0.12, 0.90), Color(0.62, 0.52, 0.36), 14, 16)
 	btn_help.pressed.connect(_show_how_to_play_modal)
 	btn_box.add_child(btn_help)
 
@@ -1558,13 +1603,19 @@ func _build_hud_screen() -> void:
 
 	var btn_bag_hud := Button.new()
 	btn_bag_hud.text = "⛁ Çanta"
-	_style_button(btn_bag_hud, hud_btn_bg, hud_btn_border, 12, 10, 10, 6)
+	_style_button(btn_bag_hud, hud_btn_bg, hud_btn_border, 12, 10, 8, 6)
 	btn_bag_hud.pressed.connect(func(): _open_storage_window(false))
 	top_hb.add_child(btn_bag_hud)
 
+	btn_online_hud = Button.new()
+	btn_online_hud.text = "🌐 Online"
+	_style_button(btn_online_hud, Color(0.14, 0.28, 0.22), Color(0.46, 0.84, 0.66), 12, 10, 8, 6)
+	btn_online_hud.pressed.connect(_open_online_window)
+	top_hb.add_child(btn_online_hud)
+
 	var btn_retreat := Button.new()
 	btn_retreat.text = "🏛 Menü"
-	_style_button(btn_retreat, Color(0.14, 0.13, 0.12), Color(0.62, 0.52, 0.36), 12, 10, 10, 6)
+	_style_button(btn_retreat, Color(0.14, 0.13, 0.12), Color(0.62, 0.52, 0.36), 12, 10, 8, 6)
 	btn_retreat.pressed.connect(func():
 		world_controller.mission_running = false
 		_open_character_select()
@@ -1574,18 +1625,111 @@ func _build_hud_screen() -> void:
 	# Sağ Üst Bölge Levhası (Oyma Taş & Bronz)
 	var zone_panel := PanelContainer.new()
 	zone_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	zone_panel.offset_left = -380
+	zone_panel.offset_left = -360
 	zone_panel.offset_right = -12
-	zone_panel.offset_top = 88
-	zone_panel.offset_bottom = 128
+	zone_panel.offset_top = 86
+	zone_panel.offset_bottom = 124
 	zone_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	zone_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.08, 0.07, 0.92), Color(0.74, 0.58, 0.32), 14, 1, 12, 6))
+	zone_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.08, 0.07, 0.92), Color(0.74, 0.58, 0.32), 14, 1, 12, 5))
 	hud_screen.add_child(zone_panel)
 
-	lbl_zone_banner = _make_label("🏠 KONAKLAMA MAHALLESİ", 12, Color(0.94, 0.86, 0.66), 1)
+	lbl_zone_banner = _make_label("🏠 KONAKLAMA MAHALLESİ", 11, Color(0.94, 0.86, 0.66), 1)
 	lbl_zone_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_zone_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	zone_panel.add_child(lbl_zone_banner)
+
+	# Sağ Üst Canlı Büyük Şehir Mini-Haritası (Radar) + Hızlı Seyahat Butonları
+	var map_card := PanelContainer.new()
+	map_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	map_card.offset_left = -226
+	map_card.offset_right = -12
+	map_card.offset_top = 130
+	map_card.offset_bottom = 356
+	map_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.07, 0.06, 0.94), Color(0.76, 0.60, 0.34), 14, 1, 10, 8))
+	hud_screen.add_child(map_card)
+
+	var map_vb := VBoxContainer.new()
+	map_vb.add_theme_constant_override("separation", 5)
+	map_card.add_child(map_vb)
+
+	var map_hdr := _make_label("🧭 ŞEHİR RADARI & HIZLI GEÇİŞ", 10, Color(0.94, 0.84, 0.58), 1)
+	map_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	map_vb.add_child(map_hdr)
+
+	var map_center := CenterContainer.new()
+	map_vb.add_child(map_center)
+	var mm := CityMinimapControl.new()
+	mm.world_controller = world_controller
+	city_minimap = mm
+	map_center.add_child(mm)
+
+	var ft_grid := GridContainer.new()
+	ft_grid.columns = 3
+	ft_grid.add_theme_constant_override("h_separation", 4)
+	ft_grid.add_theme_constant_override("v_separation", 4)
+	map_vb.add_child(ft_grid)
+
+	for ft_item in [
+		["Ev", "home"], ["İş", "work"], ["Pazar", "market"],
+		["Meydan", "social"], ["Sarnıç", "basin"], ["Tarla", "farm"]
+	]:
+		var fb := Button.new()
+		fb.text = str(ft_item[0])
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_button(fb, Color(0.16, 0.14, 0.12), Color(0.72, 0.58, 0.34), 10, 8, 5, 3)
+		var z_key: String = str(ft_item[1])
+		fb.pressed.connect(func(): world_controller.fast_travel_to_zone(z_key))
+		ft_grid.add_child(fb)
+
+	# Sol Alt Canlı Online İttifak Sohbet Kutusu (Yazılan mesaj 3D karakterin üzerinde parşömen balonu da açar!)
+	hud_chat_panel = PanelContainer.new()
+	hud_chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hud_chat_panel.offset_left = 12
+	hud_chat_panel.offset_right = 338
+	hud_chat_panel.offset_top = -178
+	hud_chat_panel.offset_bottom = -50
+	hud_chat_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.07, 0.06, 0.90), Color(0.68, 0.54, 0.32), 14, 1, 10, 8))
+	hud_screen.add_child(hud_chat_panel)
+
+	var chat_vb := VBoxContainer.new()
+	chat_vb.add_theme_constant_override("separation", 4)
+	hud_chat_panel.add_child(chat_vb)
+
+	hud_chat_log = RichTextLabel.new()
+	hud_chat_log.bbcode_enabled = true
+	hud_chat_log.scroll_following = true
+	hud_chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hud_chat_log.custom_minimum_size = Vector2(0, 66)
+	hud_chat_log.add_theme_font_size_override("normal_font_size", 11)
+	hud_chat_log.append_text("[color=#d8c394]🌐 Online İttifak Sohbeti — Oda kurup arkadaşlarınla aynı şehirde oynayabilirsin.[/color]\n")
+	chat_vb.add_child(hud_chat_log)
+
+	var chat_hb := HBoxContainer.new()
+	chat_hb.add_theme_constant_override("separation", 5)
+	chat_vb.add_child(chat_hb)
+
+	hud_chat_input = LineEdit.new()
+	hud_chat_input.placeholder_text = "Şehre mesaj yaz [Enter]..."
+	hud_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_chat_input.add_theme_font_size_override("font_size", 11)
+	hud_chat_input.text_submitted.connect(func(txt: String):
+		if txt.strip_edges() != "":
+			MultiplayerManager.send_chat_message(txt)
+			hud_chat_input.clear()
+		hud_chat_input.release_focus()
+	)
+	chat_hb.add_child(hud_chat_input)
+
+	var btn_send_chat := Button.new()
+	btn_send_chat.text = "Gönder"
+	_style_button(btn_send_chat, Color(0.24, 0.18, 0.10), Color(0.80, 0.64, 0.34), 11, 8, 8, 4)
+	btn_send_chat.pressed.connect(func():
+		if hud_chat_input.text.strip_edges() != "":
+			MultiplayerManager.send_chat_message(hud_chat_input.text)
+			hud_chat_input.clear()
+		hud_chat_input.release_focus()
+	)
+	chat_hb.add_child(btn_send_chat)
 
 	# Sol Üst Parşömen Görev Levhası (Gerçekçi Tarihsel Parşömen!)
 	var quest_panel := PanelContainer.new()
@@ -2911,4 +3055,243 @@ func _update_farm_progress_live() -> void:
 		farm_status_lbl.text = "🌱 Yetişiyor: %s  (%d%%)  •  %s" % [str(crop.get("name", "Ürün")), int(round(prog * 100.0)), w_tag]
 		btn_farm_water.disabled = watered
 		btn_farm_harvest.disabled = true
+
+
+# =============================================================================
+# 10. ONLINE ÇOK OYUNCULU (ODA KUR / KATIL / LAN ODA TARAYICISI / YARDIMLAŞMA)
+# =============================================================================
+func _build_online_window() -> void:
+	online_backdrop = ColorRect.new()
+	online_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	online_backdrop.color = Color(0.02, 0.03, 0.05, 0.80)
+	online_backdrop.visible = false
+	ui_layer.add_child(online_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	online_backdrop.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(880, 540)
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.10, 0.98), Color(0.46, 0.84, 0.66), 20, 2, 22, 18))
+	center.add_child(card)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 10)
+	card.add_child(root_vb)
+
+	var top_hb := HBoxContainer.new()
+	root_vb.add_child(top_hb)
+	var title := _make_label("🌐 ONLINE ÇOK OYUNCULU — ŞEHİR İTTİFAKI VE LOBİ", 20, Color(0.68, 0.96, 0.82), 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_hb.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "✖ Kapat [ESC]"
+	_style_button(close_btn, Color(0.32, 0.14, 0.15), Color(0.84, 0.42, 0.42), 13, 12)
+	close_btn.pressed.connect(_close_online_window)
+	top_hb.add_child(close_btn)
+
+	var st_box := PanelContainer.new()
+	st_box.add_theme_stylebox_override("panel", _make_parchment_style(16, 10))
+	root_vb.add_child(st_box)
+	online_status_lbl = _make_ink_label("Durum: Çevrimdışı (Tek Oyunculu Mod)  •  Yerel Ağ IP: " + MultiplayerManager.get_local_lan_ips(), 14, Color(0.16, 0.10, 0.05))
+	st_box.add_child(online_status_lbl)
+
+	# Üst Form: Oyuncu Adı + Oda Adı + IP + Port + WebSocket
+	var form_hb := HBoxContainer.new()
+	form_hb.add_theme_constant_override("separation", 10)
+	root_vb.add_child(form_hb)
+
+	form_hb.add_child(_make_label("Adın:", 13, Color(0.94, 0.88, 0.74), 1))
+	online_name_edit = LineEdit.new()
+	online_name_edit.text = MultiplayerManager.local_player_name
+	online_name_edit.custom_minimum_size = Vector2(135, 34)
+	form_hb.add_child(online_name_edit)
+
+	form_hb.add_child(_make_label("Oda:", 13, Color(0.94, 0.88, 0.74), 1))
+	online_room_edit = LineEdit.new()
+	online_room_edit.text = MultiplayerManager.active_room_name
+	online_room_edit.custom_minimum_size = Vector2(165, 34)
+	form_hb.add_child(online_room_edit)
+
+	form_hb.add_child(_make_label("Sunucu IP:", 13, Color(0.94, 0.88, 0.74), 1))
+	online_ip_edit = LineEdit.new()
+	online_ip_edit.text = "127.0.0.1"
+	online_ip_edit.custom_minimum_size = Vector2(125, 34)
+	form_hb.add_child(online_ip_edit)
+
+	form_hb.add_child(_make_label("Port:", 13, Color(0.94, 0.88, 0.74), 1))
+	online_port_spin = SpinBox.new()
+	online_port_spin.min_value = 1024
+	online_port_spin.max_value = 65530
+	online_port_spin.value = MultiplayerManager.DEFAULT_PORT
+	online_port_spin.custom_minimum_size = Vector2(92, 34)
+	form_hb.add_child(online_port_spin)
+
+	online_ws_check = CheckButton.new()
+	online_ws_check.text = "WebSocket"
+	form_hb.add_child(online_ws_check)
+
+	# Oda Kur / Katıl / Ayrıl Aksiyon Şeridi
+	var act_hb := HBoxContainer.new()
+	act_hb.add_theme_constant_override("separation", 12)
+	root_vb.add_child(act_hb)
+
+	var btn_host := Button.new()
+	btn_host.text = "🏛 Yeni Oda Kur (Host Başlat)"
+	btn_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_host, Color(0.14, 0.34, 0.24), Color(0.46, 0.88, 0.66), 14, 12)
+	btn_host.pressed.connect(func():
+		MultiplayerManager.local_player_name = online_name_edit.text.strip_edges() if online_name_edit.text.strip_edges() != "" else "Oyuncu"
+		var res := MultiplayerManager.host_room(int(online_port_spin.value), online_room_edit.text, online_ws_check.button_pressed)
+		_show_toast("🌐 " + str(res.get("msg", "")))
+		_refresh_online_window_lists()
+	)
+	act_hb.add_child(btn_host)
+
+	var btn_join := Button.new()
+	btn_join.text = "🔌 IP Adresiyle Odaya Katıl"
+	btn_join.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_join, Color(0.28, 0.20, 0.10), Color(0.88, 0.70, 0.36), 14, 12)
+	btn_join.pressed.connect(func():
+		MultiplayerManager.local_player_name = online_name_edit.text.strip_edges() if online_name_edit.text.strip_edges() != "" else "Oyuncu"
+		var res := MultiplayerManager.join_room(online_ip_edit.text, int(online_port_spin.value), online_ws_check.button_pressed)
+		_show_toast("🌐 " + str(res.get("msg", "")))
+		_refresh_online_window_lists()
+	)
+	act_hb.add_child(btn_join)
+
+	var btn_leave := Button.new()
+	btn_leave.text = "✖ Bağlantıyı Kes"
+	_style_button(btn_leave, Color(0.32, 0.14, 0.14), Color(0.82, 0.40, 0.40), 13, 12)
+	btn_leave.pressed.connect(func():
+		MultiplayerManager.leave_room(false)
+		_refresh_online_window_lists()
+	)
+	act_hb.add_child(btn_leave)
+
+	# İki Sütunlu Gövde: Solda LAN Açık Odalar Tarayıcısı | Sağda Odadaki Oyuncular ve Yardımlaşma
+	var body_hb := HBoxContainer.new()
+	body_hb.add_theme_constant_override("separation", 14)
+	body_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_child(body_hb)
+
+	var lan_panel := PanelContainer.new()
+	lan_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.08, 0.09, 0.96), Color(0.66, 0.54, 0.34), 14, 1, 12, 10))
+	body_hb.add_child(lan_panel)
+	var lan_vb := VBoxContainer.new()
+	lan_vb.add_theme_constant_override("separation", 6)
+	lan_panel.add_child(lan_vb)
+	lan_vb.add_child(_make_label("📡 YEREL AĞDAKİ (LAN) AÇIK ODALAR (Otomatik Bulunur)", 13, Color(0.94, 0.84, 0.58), 1))
+	online_lan_vbox = VBoxContainer.new()
+	online_lan_vbox.add_theme_constant_override("separation", 6)
+	lan_vb.add_child(online_lan_vbox)
+
+	var ros_panel := PanelContainer.new()
+	ros_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ros_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.08, 0.09, 0.96), Color(0.46, 0.84, 0.66), 14, 1, 12, 10))
+	body_hb.add_child(ros_panel)
+	var ros_vb := VBoxContainer.new()
+	ros_vb.add_theme_constant_override("separation", 6)
+	ros_panel.add_child(ros_vb)
+	ros_vb.add_child(_make_label("🤝 ODADAKİ OYUNCULAR VE KAYNAK YARDIMLAŞMASI", 13, Color(0.66, 0.96, 0.80), 1))
+	online_roster_vbox = VBoxContainer.new()
+	online_roster_vbox.add_theme_constant_override("separation", 6)
+	ros_vb.add_child(online_roster_vbox)
+
+
+func _open_online_window() -> void:
+	if context_popup:
+		context_popup.visible = false
+	if hud_screen and hud_screen.visible:
+		world_controller.set_dialogue_pause(true)
+	online_backdrop.visible = true
+	_refresh_online_window_lists()
+
+
+func _close_online_window() -> void:
+	online_backdrop.visible = false
+	if hud_screen and hud_screen.visible:
+		if not modal_backdrop.visible and not storage_backdrop.visible and not market_backdrop.visible and not offer_backdrop.visible and not fishing_backdrop.visible and not farm_backdrop.visible:
+			world_controller.set_dialogue_pause(false)
+
+
+func _on_online_state_changed(online_flag: bool, status_txt: String) -> void:
+	if online_status_lbl:
+		online_status_lbl.text = "Durum: %s  •  Yerel Ağ IP: %s" % [status_txt, MultiplayerManager.get_local_lan_ips()]
+	if btn_online_hud:
+		btn_online_hud.text = ("🌐 %d Oyuncu" % maxi(1, MultiplayerManager.players.size())) if online_flag else "🌐 Online"
+	_refresh_online_window_lists()
+
+
+func _on_online_chat_received(_peer_id: int, sender_name: String, message: String) -> void:
+	if hud_chat_log:
+		var col := "#88f0c0" if sender_name != "Sistem" else "#f0c868"
+		hud_chat_log.append_text("[color=%s][b]%s:[/b][/color] %s\n" % [col, sender_name, message])
+
+
+func _refresh_online_window_lists() -> void:
+	if btn_online_hud:
+		btn_online_hud.text = ("🌐 %d Oyuncu" % maxi(1, MultiplayerManager.players.size())) if MultiplayerManager.is_online else "🌐 Online"
+	if online_lan_vbox == null or online_roster_vbox == null:
+		return
+
+	for c in online_lan_vbox.get_children():
+		c.queue_free()
+	if MultiplayerManager.discovered_lan_rooms.is_empty():
+		online_lan_vbox.add_child(_make_label("Aynı ağda açık başka oda aranıyor...\n(Arkadaşın 'Oda Kur' dediğinde burada otomatik görünür veya yukarıdan IP girerek bağlanabilirsin.)", 12, Color(0.75, 0.74, 0.70), 1))
+	else:
+		for rk in MultiplayerManager.discovered_lan_rooms.keys():
+			var rm: Dictionary = MultiplayerManager.discovered_lan_rooms[rk]
+			var row := HBoxContainer.new()
+			online_lan_vbox.add_child(row)
+			var rl := _make_label("%s (%s) • %d Oyuncu • %s:%d" % [
+				str(rm.get("room_name", "Oda")), str(rm.get("host_name", "")),
+				int(rm.get("players_count", 1)), str(rm.get("ip", "")), int(rm.get("port", 7777))
+			], 12, Color(0.95, 0.92, 0.84), 1)
+			rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(rl)
+			var jb := Button.new()
+			jb.text = "Katıl"
+			_style_button(jb, Color(0.14, 0.34, 0.24), Color(0.48, 0.90, 0.68), 12, 10, 10, 5)
+			var cap_ip: String = str(rm.get("ip", "127.0.0.1"))
+			var cap_port: int = int(rm.get("port", 7777))
+			var cap_ws: bool = bool(rm.get("ws", false))
+			jb.pressed.connect(func():
+				MultiplayerManager.local_player_name = online_name_edit.text.strip_edges() if online_name_edit.text.strip_edges() != "" else "Oyuncu"
+				MultiplayerManager.join_room(cap_ip, cap_port, cap_ws)
+			)
+			row.add_child(jb)
+
+	for c in online_roster_vbox.get_children():
+		c.queue_free()
+	if not MultiplayerManager.is_online:
+		online_roster_vbox.add_child(_make_label("Henüz bir online odaya bağlı değilsin.\nOda kurduğunda veya katıldığında tüm oyuncular 3D şehirde canlı görünür ve birbirine su/sikke desteği gönderebilir.", 12, Color(0.75, 0.74, 0.70), 1))
+	else:
+		var my_id := multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 1
+		for pid in MultiplayerManager.players.keys():
+			var peer_id := int(pid)
+			var p_info: Dictionary = MultiplayerManager.players[peer_id]
+			var prow := HBoxContainer.new()
+			online_roster_vbox.add_child(prow)
+			var tag_me := " (Sen)" if peer_id == my_id else ""
+			var pl := _make_label("🌐 %s%s — %s" % [
+				str(p_info.get("player_name", "Oyuncu")), tag_me, str(p_info.get("char_name", "Gezgin"))
+			], 12, Color(0.88, 0.98, 0.90) if peer_id == my_id else Color(0.96, 0.92, 0.82), 1)
+			pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			prow.add_child(pl)
+
+			if peer_id != my_id:
+				var aid_btn := Button.new()
+				aid_btn.text = "🤝 +10 Su & +20 Sikke Gönder"
+				_style_button(aid_btn, Color(0.24, 0.20, 0.12), Color(0.86, 0.70, 0.36), 11, 8, 8, 4)
+				var cap_pid := peer_id
+				aid_btn.pressed.connect(func():
+					var res := MultiplayerManager.send_aid_package(cap_pid, 10.0, 5.0, 20)
+					_show_toast(str(res.get("msg", "")))
+				)
+				prow.add_child(aid_btn)
+
 

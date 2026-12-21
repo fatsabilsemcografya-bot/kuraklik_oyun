@@ -9,12 +9,13 @@ signal right_click_requested(target_node: Node3D, screen_pos: Vector2, world_pos
 signal hovered_entity_changed(entity: Node3D)
 signal nearby_target_changed(prompt_text: String, can_interact: bool)
 
-var walk_speed: float = 7.2
-var sprint_multiplier: float = 1.45
-var jump_velocity: float = 6.2
+var walk_speed: float = 8.4
+var sprint_multiplier: float = 1.65
+var jump_velocity: float = 6.4
 var gravity_accel: float = 20.0
 var controls_locked: bool = false
 var terrain_theme: String = "hittite_palace"
+var city_bounds_limit: float = 112.0
 
 var rig: Node3D
 var camera_pivot: Node3D
@@ -62,7 +63,7 @@ var has_quest_target: bool = false
 
 
 func setup_player(char_data: Dictionary, theme_id: String = "hittite_palace") -> void:
-	walk_speed = float(char_data.get("speed", 7.2)) * 1.26
+	walk_speed = float(char_data.get("speed", 7.2)) * 1.44
 	terrain_theme = theme_id
 	floor_snap_length = 0.45
 	floor_max_angle = deg_to_rad(48.0)
@@ -243,7 +244,7 @@ func _raycast_screen_pos(screen_pos: Vector2) -> Dictionary:
 		return {}
 	var space := get_world_3d().direct_space_state
 	var from := camera_3d.project_ray_origin(screen_pos)
-	var to := from + camera_3d.project_ray_normal(screen_pos) * 200.0
+	var to := from + camera_3d.project_ray_normal(screen_pos) * 340.0
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.exclude = [get_rid()]
 	return space.intersect_ray(query)
@@ -268,9 +269,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			target_cam_distance = clampf(target_cam_distance - 1.0, 4.4, 22.0)
+			target_cam_distance = clampf(target_cam_distance - 1.4, 4.5, 38.0)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			target_cam_distance = clampf(target_cam_distance + 1.0, 4.4, 22.0)
+			target_cam_distance = clampf(target_cam_distance + 1.4, 4.5, 38.0)
 
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			var hit := _raycast_screen_pos(mb.position)
@@ -428,8 +429,8 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	global_position.x = clampf(global_position.x, -44.0, 44.0)
-	global_position.z = clampf(global_position.z, -44.0, 44.0)
+	global_position.x = clampf(global_position.x, -city_bounds_limit, city_bounds_limit)
+	global_position.z = clampf(global_position.z, -city_bounds_limit, city_bounds_limit)
 
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	if camera_3d:

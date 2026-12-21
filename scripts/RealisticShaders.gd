@@ -180,11 +180,11 @@ void fragment() {
 	rock_mask = clamp(rock_mask + (micro_n - 0.5) * 0.14, 0.0, 1.0);
 	vec3 col = mix(base_soil, c_rock, rock_mask);
 
-	// Kıyı haritalarında doğal kumsal ve ıslak sahil şeridi
+	// Kıyı haritalarında doğal geniş kumsal ve ıslak sahil şeridi (-52m .. -64m)
 	float beach_mask = 0.0;
 	if (coastal_mode > 0.5) {
-		beach_mask = smoothstep(-20.0, -27.5, world_pos.x) * (1.0 - rock_mask * 0.5);
-		float wet_sand = smoothstep(-26.2, -29.5, world_pos.x);
+		beach_mask = smoothstep(-46.0, -58.0, world_pos.x) * (1.0 - rock_mask * 0.5);
+		float wet_sand = smoothstep(-57.0, -63.0, world_pos.x);
 		vec3 sand_col = mix(c_dry * sand_tint * 1.08, c_dry * sand_tint * 0.68, wet_sand);
 		col = mix(col, sand_col, clamp(beach_mask, 0.0, 1.0));
 	}
