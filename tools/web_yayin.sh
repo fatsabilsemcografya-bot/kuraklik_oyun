@@ -40,9 +40,9 @@ CFG
 "$GODOT" --headless --path "$IS" --export-release Web ham/oyun.html > "$IS/ham/export.log" 2>&1 || { tail -20 "$IS/ham/export.log"; exit 1; }
 
 python3 - "$IS/ham" "$CIKTI" "$KOK/tools/web/index.html" <<'PY'
-import json, os, shutil, sys
+import base64, gzip, json, os, shutil, sys
 ham, cikti, sayfa = sys.argv[1:]
-PARCA = 20 * 1024 * 1024
+PARCA = 3 * 512 * 1024 # 3'ün katı: her parça kendi başına geçerli base64
 parcalar, boyutlar = {}, {}
 for eski in os.listdir(cikti):
     if eski.startswith("oyun") or eski == "index.html":
@@ -51,9 +51,10 @@ for ad in ("oyun.wasm", "oyun.pck"):
     veri = open(os.path.join(ham, ad), "rb").read()
     boyutlar[ad] = len(veri)
     parcalar[ad] = []
+    veri = gzip.compress(veri, 9, mtime=0)
     for i in range(0, len(veri), PARCA):
-        p = "%s.%d.bin" % (ad.replace(".", "_"), i // PARCA)
-        open(os.path.join(cikti, p), "wb").write(veri[i:i + PARCA])
+        p = "%s.%d.txt" % (ad.replace(".", "_"), i // PARCA)
+        open(os.path.join(cikti, p), "wb").write(base64.b64encode(veri[i:i + PARCA]))
         parcalar[ad].append(p)
 for ad in ("oyun.js", "oyun.audio.worklet.js", "oyun.audio.position.worklet.js"):
     shutil.copy(os.path.join(ham, ad), cikti)

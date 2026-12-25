@@ -23,26 +23,24 @@ progress { width: min(360px, 80vw); height: 10px; accent-color: #d99a3c; }
 <p id="durum">Oyun indiriliyor…</p>
 </div>
 <script>
-// Motor dosyası tek parça için fazla büyük; iki parça olarak saklanır, burada birleştirilir.
+// Sayfa ikili dosya sunamaz: motor ve oyun paketi gzip + base64 metin parçaları olarak saklanır, burada birleştirilir.
 const PARCALAR = __PARCALAR__;
 const BOYUTLAR = __BOYUTLAR__;
 const asilFetch = window.fetch.bind(window);
 window.fetch = async (girdi, ayar) => {
   const yol = new URL(typeof girdi === "string" ? girdi : girdi.url, location.href).pathname.split("/").pop();
   if (!PARCALAR[yol]) return asilFetch(girdi, ayar);
-  const yanitlar = await Promise.all(PARCALAR[yol].map((p) => asilFetch(p, { credentials: "same-origin" })));
-  for (const y of yanitlar) if (!y.ok) throw new Error("Dosya indirilemedi: " + y.status);
+  const indirmeler = PARCALAR[yol].map(async (p) => {
+    const y = await asilFetch(p, { credentials: "same-origin" });
+    if (!y.ok) throw new Error("dosya indirilemedi (" + y.status + ")");
+    return Uint8Array.from(atob((await y.text()).trim()), (c) => c.charCodeAt(0));
+  });
+  indirmeler.forEach((i) => i.catch(() => {})); // hata aşağıda, sırası gelince bildirilir
   const akis = new ReadableStream({
     async start(k) {
-      try {
-        for (const y of yanitlar) {
-          const okur = y.body.getReader();
-          for (;;) { const { done, value } = await okur.read(); if (done) break; k.enqueue(value); }
-        }
-        k.close();
-      } catch (e) { k.error(e); }
+      try { for (const i of indirmeler) k.enqueue(await i); k.close(); } catch (e) { k.error(e); }
     }
-  });
+  }).pipeThrough(new DecompressionStream("gzip"));
   return new Response(akis, { headers: { "Content-Type": yol.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } });
 };
 </script>

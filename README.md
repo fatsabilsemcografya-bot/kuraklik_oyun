@@ -33,7 +33,7 @@
 - Eklemeler her karakterin şehrine ayrı ayrı `data/ozel_eklemeler.json` dosyasına otomatik kaydedilir ve asıl oyunda da görünür. Oyunu dışa aktarırken (export) kaynak filtresine `data/*.json` ekleyin.
 
 ## Tarayıcı sürümü
-`tools/web_yayin.sh`, oyunun tarayıcıda çalışan küçültülmüş kopyasını (~45 MB) derler; proje dosyalarını değiştirmez.
+`tools/web_yayin.sh`, oyunun tarayıcıda çalışan küçültülmüş kopyasını (~20 MB) derler; proje dosyalarını değiştirmez.
 ```bash
 GODOT=<godot 4.7.2 yolu> SABLON=<web_nothreads_release.zip> tools/web_yayin.sh <çıktı klasörü>
 ```
