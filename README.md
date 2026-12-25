@@ -20,6 +20,28 @@
   - **Risk sayacı:** riskli kararın telafisi yoktur; 3 riskli karar alan karakter tarihten silinir
   - **Serbest Alan:** ana menüden açılan süresiz, görevsiz gezinti modu
 
+## Yaşayan şehirler, pazar, iş simülasyonu ve gece-gündüz
+
+- **12 ayrı mimari:** Her şehrin evleri, anıtı, iş sahası, yolu, ağaçları ve sokak eşyaları kendi dönemine göredir (`scripts/EraArchitecture.gd`).
+- **Farklı kişiler:** Görev kişileri şehre dağılmıştır: çiftçi tarlada, muhafız kavşakta, tüccar pazarda, usta iş sahasında, mahalle büyüğü evlerin arasında. Yeni kişiler, sorular, iş adımları ve esnaf `scripts/ExtraStories.gd` dosyasındadır; metin eklemek için yalnız bu dosyayı düzenlemek yeter.
+- **İş simülasyonu:** İş sahası, su kaynağı ve üretim tezgâhında işin nasıl yapılacağını oyuncu seçer. Yanlış karar 8 puan su, gıda ya da düzen götürür; görev ödülü doğru karar oranına göre verilir (`scripts/SimWindow.gd`).
+- **Pazar:** Altı tezgâhın başında birer satıcı vardır; sohbet, pazarlık ve alışveriş yapılır. Alınan yiyecek ve içecek yeme/içme sahnesinde tüketilir.
+- **Gece-gündüz:** Bir gün 5 dakikadır (`scripts/DayNight.gd`, `DAY_SECONDS`). Gündüz su daha hızlı tükenir; gece fenerler ve pencereler yanar, köylülerin bir kısmı evine çekilir.
+- **Yol bulma:** Tıklayınca karakter engellerin çevresinden dolaşır (`scripts/CityPaths.gd`).
+
+### Mimari kaynaklar
+
+- Hitit: https://worldhistory.org/image/10313 , https://world-archaeology.com/features/bogazkoy-hattusa
+- Urartu: https://www.worldhistory.org/urartu/
+- Maya: https://www.penn.museum/sites/expedition?p=5191 , https://en.wikipedia.org/wiki/Roof_comb
+- Selçuklu: https://muslimheritage.com/seljuk-mausoleum/ , https://archnet.org/sites/2044
+- Endülüs: https://www.wikipedia.org/wiki/Moorish_architecture
+- Osmanlı evi: https://ktb.gov.tr/EN-117798/turkish-houses.html
+- Anadolu kerpiç evi: https://www.mdpi.com/2073-445X/14/7/1463
+- Anadolu istasyonları: https://dergipark.org.tr/en/download/article-file/619385
+- Sünger şehir ve yeşil çatı: https://www.voanews.com/a/sponges-urban-forests-air-corridors-nature-cools-cities/4045548.html
+- Deniz suyu arıtma tesisi: https://pmc.ncbi.nlm.nih.gov/articles/PMC7920052
+
 ## Çalıştırma
 - **Godot Engine 4.x (4.7+ önerilir)** ile `project.godot` dosyasını açarak veya Windows üzerinde `OYUNU_BASLAT.bat` betiğini çalıştırarak doğrudan başlatabilirsiniz.
 - Ayrıntılı tasarım dokümanı için: [OYUN_TASARIM_BELGESI.md](OYUN_TASARIM_BELGESI.md)

@@ -672,8 +672,8 @@ func negotiate_counter_offer(offer: Dictionary, counter_price: int) -> Dictionar
 	return {"status": "walked_away", "msg": "%s: '%d %s çok fahiş, başka tezgâha bakacağım!' diyerek ayrıldı." % [offer.get("buyer_name", "Alıcı"), counter_price, currency_name]}
 
 
-func buy_market_supply(item_id: String) -> Dictionary:
-	var price := get_dynamic_market_price(item_id)
+func buy_market_supply(item_id: String, agreed_price: int = -1) -> Dictionary:
+	var price := agreed_price if agreed_price > 0 else get_dynamic_market_price(item_id)
 	var def := get_item_def(item_id)
 	if coins < price:
 		return {"ok": false, "msg": "Yeterli %s yok! (Gereken: %d, Mevcut: %d)" % [currency_name, price, coins]}
@@ -955,6 +955,21 @@ func swap_grid_slots(is_chest_a: bool, idx_a: int, is_chest_b: bool, idx_b: int)
 	inventory_changed.emit()
 
 
+## Yeme/içme simülasyonu: seçilen yönteme göre etki azalır ya da ek etki eklenir. Uygulanan değerleri döndürür.
+func use_inventory_item_scaled(inv_idx: int, factor: float, extra: Dictionary) -> Dictionary:
+	var def := get_item_def(inventory_slots[inv_idx]["id"])
+	var gain := {}
+	for k in ["water", "food", "order"]:
+		var base := float(def.get(k, 0))
+		gain[k] = int(roundf(base * factor if base > 0.0 else base)) + int(extra.get(k, 0))
+	water = clampf(water + gain["water"], 0.0, 100.0)
+	food = clampf(food + gain["food"], 0.0, 100.0)
+	social_order = clampf(social_order + gain["order"], 0.0, 100.0)
+	consume_inventory_item_by_id(inventory_slots[inv_idx]["id"])
+	stats_changed.emit(water, food, social_order, drought_time_left)
+	return gain
+
+
 func use_inventory_item(inv_idx: int) -> String:
 	if inv_idx < 0 or inv_idx >= inventory_slots.size():
 		return ""
@@ -1211,8 +1226,8 @@ func _build_database() -> void:
 			"title": "İLK ÇAĞ: GEÇ TUNÇ ÇAĞI MEGA KURAKLIĞI",
 			"dates": "MÖ 1200 – MÖ 700",
 			"banner": "res://assets/textures/ui/era_1_antiquity.png",
-			"duration": 270.0,
-			"drain_rates": {"water": 0.42, "food": 0.36, "order": 0.25},
+			"duration": 720.0,
+			"drain_rates": {"water": 0.19, "food": 0.16, "order": 0.11},
 			"sky_top": Color(0.54, 0.34, 0.15),
 			"sky_horizon": Color(0.84, 0.66, 0.42),
 			"sun_color": Color(1.0, 0.88, 0.68),
@@ -1534,8 +1549,8 @@ func _build_database() -> void:
 			"title": "ORTA ÇAĞ: İKLİM ANOMALİSİ VE KEHRİZ KRİZİ",
 			"dates": "MS 800 – 1300",
 			"banner": "res://assets/textures/ui/era_2_medieval.png",
-			"duration": 255.0,
-			"drain_rates": {"water": 0.48, "food": 0.40, "order": 0.30},
+			"duration": 690.0,
+			"drain_rates": {"water": 0.22, "food": 0.18, "order": 0.14},
 			"sky_top": Color(0.46, 0.30, 0.16),
 			"sky_horizon": Color(0.80, 0.62, 0.38),
 			"sun_color": Color(1.0, 0.84, 0.58),
@@ -1857,8 +1872,8 @@ func _build_database() -> void:
 			"title": "YENİ VE YAKIN ÇAĞ: BÜYÜK KITLIK VE EL NİÑO KURAKLIĞI",
 			"dates": "1590 – 1878",
 			"banner": "res://assets/textures/ui/era_3_early_modern.png",
-			"duration": 245.0,
-			"drain_rates": {"water": 0.52, "food": 0.46, "order": 0.34},
+			"duration": 660.0,
+			"drain_rates": {"water": 0.24, "food": 0.21, "order": 0.16},
 			"sky_top": Color(0.44, 0.30, 0.18),
 			"sky_horizon": Color(0.78, 0.60, 0.38),
 			"sun_color": Color(1.0, 0.85, 0.62),
@@ -2180,8 +2195,8 @@ func _build_database() -> void:
 			"title": "GÜNÜMÜZ: ANTROPOSEN İKLİM KRİZİ VE SIFIR GÜNÜ",
 			"dates": "1930 – GÜNÜMÜZ (2026+)",
 			"banner": "res://assets/textures/ui/era_4_modern.png",
-			"duration": 235.0,
-			"drain_rates": {"water": 0.58, "food": 0.50, "order": 0.38},
+			"duration": 630.0,
+			"drain_rates": {"water": 0.27, "food": 0.23, "order": 0.18},
 			"sky_top": Color(0.36, 0.34, 0.28),
 			"sky_horizon": Color(0.76, 0.60, 0.42),
 			"sun_color": Color(1.0, 0.88, 0.72),

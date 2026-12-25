@@ -33,6 +33,9 @@ var click_marker_timer: float = 0.0
 
 # Tıklamayla yürüme (Point & Click) durumu
 var has_click_destination: bool = false
+var paths: RefCounted # CityPaths; yoksa düz yürünür
+var route: Array[Vector3] = []
+var route_goal: Vector3 = Vector3.INF
 var click_destination: Vector3 = Vector3.ZERO
 var pending_interact_target: Node3D = null
 var stuck_timer: float = 0.0
@@ -228,6 +231,8 @@ func set_quest_compass_target(world_pos: Vector3, enabled: bool) -> void:
 func command_walk_to_point(world_pos: Vector3, target_entity: Node3D = null) -> void:
 	click_destination = world_pos
 	has_click_destination = true
+	route_goal = Vector3.INF # yol yeniden hesaplansın
+	stuck_timer = 0.0
 	pending_interact_target = target_entity
 	if click_marker and target_entity == null:
 		click_marker.global_position = world_pos + Vector3(0.0, 0.08, 0.0)
@@ -389,6 +394,10 @@ func _physics_process(delta: float) -> void:
 			to_dest.y = 0.0
 			var stop_dist := 2.65 if is_instance_valid(pending_interact_target) else 0.45
 
+			# Önünü biri kestiyse ve hedef zaten konuşma mesafesindeyse yerinden etkileş
+			if stuck_timer > 0.4 and is_instance_valid(pending_interact_target):
+				stop_dist = 3.6
+
 			if to_dest.length() <= stop_dist:
 				var arrived_target := pending_interact_target
 				cancel_click_navigation()
@@ -399,15 +408,20 @@ func _physics_process(delta: float) -> void:
 							rig.rotation.y = atan2(face_d.x, face_d.z)
 					interaction_requested.emit(arrived_target)
 			else:
-				move_dir = _steer_around_obstacles(to_dest.normalized(), delta)
+				move_dir = _steer_around_obstacles(_next_route_dir(to_dest), delta)
 				# Engel takılma koruması
 				if global_position.distance_to(last_pos_check) < 0.03:
 					stuck_timer += delta
-					if stuck_timer > 1.5:
+					if stuck_timer > 0.8 and stuck_timer - delta <= 0.8:
+						detour_side = -detour_side if detour_side != 0.0 else 1.0
+						detour_dir = to_dest.normalized().rotated(Vector3.UP, detour_side * 1.9)
+						detour_timer = 0.7
+						route_goal = Vector3.INF
+					if stuck_timer > 3.0:
 						cancel_click_navigation()
 						stuck_timer = 0.0
 				else:
-					stuck_timer = 0.0
+					stuck_timer = maxf(stuck_timer - delta * 0.5, 0.0)
 				last_pos_check = global_position
 
 		if move_dir.length_squared() > 0.001:
@@ -447,6 +461,22 @@ func _physics_process(delta: float) -> void:
 	CharacterMeshBuilder.animate_rig(rig, anim_time, horiz_speed / maxf(walk_speed, 1.0))
 
 	_update_compass_and_proximity()
+
+
+## Hesaplanan yolun sıradaki dönüş noktasına bakar; hedef yer değiştirdiyse yolu yeniler.
+func _next_route_dir(to_dest: Vector3) -> Vector3:
+	if paths == null:
+		return to_dest.normalized()
+	if route_goal.distance_to(click_destination) > 2.0:
+		route_goal = click_destination
+		route = paths.find(global_position, click_destination)
+	while not route.is_empty():
+		var gap := route[0] - global_position
+		gap.y = 0.0
+		if gap.length() > 0.45:
+			return gap.normalized()
+		route.remove_at(0)
+	return to_dest.normalized()
 
 
 ## Tıklayarak yürürken önüne engel çıkarsa duvar boyunca kayarak çevresinden dolaşır.
@@ -489,7 +519,7 @@ func _update_compass_and_proximity() -> void:
 	var best_dist: float = 3.65
 
 	for cand in interact_candidates:
-		if not is_instance_valid(cand):
+		if not is_instance_valid(cand) or not cand.visible:
 			continue
 		if cand is NPC3D:
 			var d_npc := global_position.distance_to(cand.global_position)
@@ -511,7 +541,7 @@ func _update_compass_and_proximity() -> void:
 			nearby_target_changed.emit("", false)
 		elif current_nearest_target is NPC3D:
 			var n := current_nearest_target as NPC3D
-			nearby_target_changed.emit("Konuş: %s  [Sol Tık / E]" % n.npc_name, true)
+			nearby_target_changed.emit("%s: %s  [Sol Tık / E]" % ["Sohbet / Alışveriş" if n.has_meta("satici") else "Konuş", n.npc_name], true)
 		elif current_nearest_target is Interactable3D:
 			var o := current_nearest_target as Interactable3D
 			var verb := "Müdahale Et"

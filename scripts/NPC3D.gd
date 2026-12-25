@@ -72,7 +72,8 @@ func setup(id_str: String, data: Dictionary, ambient_only: bool = false, theme_i
 	col.position = Vector3(0.0, 0.96, 0.0)
 	add_child(col)
 
-	rig = CharacterMeshBuilder.build_character(costume_style)
+	rig = CharacterMeshBuilder.build_character(costume_style, look_id())
+	rig.rotation.y = deg_to_rad(float(data.get("yaw", 0.0)))
 	add_child(rig)
 
 	# Zarif bronz-altın üzerine gelme (hover) halkası
@@ -106,6 +107,11 @@ func setup(id_str: String, data: Dictionary, ambient_only: bool = false, theme_i
 		quest_ring.position = Vector3(0.0, 0.04, 0.0)
 		quest_ring.visible = false
 		add_child(quest_ring)
+
+
+## Kişinin görünüş numarası (pazar penceresindeki model de aynı kişiyi gösterir)
+func look_id() -> int:
+	return hash(npc_name)
 
 
 func set_quest_highlight(active: bool) -> void:

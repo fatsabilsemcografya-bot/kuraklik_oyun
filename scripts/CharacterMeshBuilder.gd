@@ -301,10 +301,30 @@ static func _get_palette(style: String) -> Dictionary:
 	return p
 
 
-static func build_character(style: String) -> Node3D:
+## Aynı kıyafeti giyen kişiler birbirine benzemesin: ten, saç, renk, şapka ve boy kişiye göre değişir.
+static func _vary_palette(pal: Dictionary, variety: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = variety
+	var skins := [Color(0.96, 0.80, 0.68), Color(0.88, 0.70, 0.55), Color(0.78, 0.58, 0.42), Color(0.64, 0.45, 0.31), Color(0.48, 0.32, 0.22)]
+	var hairs := [Color(0.12, 0.09, 0.07), Color(0.30, 0.19, 0.11), Color(0.50, 0.32, 0.16), Color(0.66, 0.64, 0.61), Color(0.42, 0.20, 0.10)]
+	pal["skin"] = skins[rng.randi() % skins.size()]
+	pal["hair"] = hairs[rng.randi() % hairs.size()]
+	var shift := rng.randf()
+	for key in ["tunic", "cloak", "hat_col", "apron_col", "vest_col"]:
+		if pal.has(key):
+			var c: Color = pal[key]
+			pal[key] = Color.from_hsv(fposmod(c.h + shift, 1.0), clampf(c.s * 0.75, 0.15, 0.48), clampf(c.v * rng.randf_range(0.9, 1.2), 0.30, 0.82))
+			shift += 0.13
+
+
+static func build_character(style: String, variety: int = 0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "CharacterRig"
 	var pal := _get_palette(style)
+	if variety != 0:
+		_vary_palette(pal, variety)
+		var tall := 0.93 + float(absi(variety) % 13) * 0.01
+		root.scale = Vector3(1.0, tall, 1.0)
 
 	var mat_skin := make_mat(pal["skin"], 0.66, 0.02)
 	mat_skin.rim_enabled = true

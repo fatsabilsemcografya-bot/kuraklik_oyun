@@ -4,6 +4,7 @@ extends RefCounted
 ## Hem Test Ekranı hem asıl oyun (WorldController) aynı dosyayı buradan yükler.
 ## Not: class_name bilerek yok; oyun .bat ile açıldığında editör sınıf önbelleğine ihtiyaç duymasın diye preload edilir.
 
+const EraArchitecture = preload("res://scripts/EraArchitecture.gd")
 const RealisticShaders = preload("res://scripts/RealisticShaders.gd")
 const CityArchitect3D = preload("res://scripts/CityArchitect3D.gd")
 
@@ -251,13 +252,7 @@ static func _build_prop(b: Node3D, kind: String, theme_id: String, world_refs: D
 				CharacterMeshBuilder._add_mesh(b, rock, mat_stone, r[0], Vector3(8.0, r[2], 6.0), r[1])
 			_collider(b, Vector3(1.9, 1.1, 1.5))
 		"ev":
-			var layout: Dictionary = world_refs.get("layout", CityArchitect3D.get_city_layout(theme_id))
-			WorldBuilder3D._build_themed_house_mesh(
-				b, theme_id, mat_stone, mat_wood,
-				RealisticShaders.get_plaster_mat(layout.get("wall_tint", Color(0.96, 0.93, 0.87)), 0.36),
-				RealisticShaders.get_roof_mat(layout.get("roof_tint", Color(0.95, 0.88, 0.82)), 0.48)
-			)
-			_collider(b, Vector3(6.8, 4.0, 3.8))
+			EraArchitecture.build_home(b, theme_id)
 		"kuyu":
 			var rim := TorusMesh.new()
 			rim.inner_radius = 0.72

@@ -2,6 +2,17 @@ class_name WorldBuilder3D
 extends RefCounted
 
 const RealisticShaders = preload("res://scripts/RealisticShaders.gd")
+## Çarşıdaki 6 esnaf tezgâhı (sıra ExtraStories "esnaf" listesiyle aynıdır)
+const MARKET_STALLS := [
+	{"trade": "balik", "pos": Vector3(6.2, 0.0, -4.8), "rot": -28.0},
+	{"trade": "tahil", "pos": Vector3(6.6, 0.0, 4.8), "rot": -152.0},
+	{"trade": "su", "pos": Vector3(-6.4, 0.0, -5.2), "rot": 24.0},
+	{"trade": "tohum", "pos": Vector3(-6.6, 0.0, 4.6), "rot": 148.0},
+	{"trade": "yapi", "pos": Vector3(0.5, 0.0, -8.4), "rot": 0.0},
+	{"trade": "alet", "pos": Vector3(0.5, 0.0, 8.4), "rot": 180.0}
+]
+
+const EraArchitecture = preload("res://scripts/EraArchitecture.gd")
 const CityArchitect3D = preload("res://scripts/CityArchitect3D.gd")
 
 ## 12 Karaktere Özel Devasa (320x320m) Şehir, Farklı Bölge Planları, Surlar, Su Kemerleri ve Büyük Bulvarlar Kurucusu
@@ -86,18 +97,17 @@ static func _build_smooth_terrain_mesh(theme_id: String, mat_ground: Material) -
 	return body
 
 
-static func build_character_world(parent: Node3D, era_data: Dictionary, char_data: Dictionary) -> Dictionary:
+static func build_character_world(parent: Node3D, _era_data: Dictionary, char_data: Dictionary) -> Dictionary:
 	var wp: Dictionary = char_data.get("world_profile", {})
 	var theme_id: String = wp.get("theme_id", "hittite_palace")
-	var era_id: String = era_data.get("id", "era_1_antiquity")
 	var layout := CityArchitect3D.get_city_layout(theme_id)
 	var is_coastal: bool = bool(layout.get("coastal", false))
 
-	var ground_tint: Color = wp.get("ground_tint", Color(0.90, 0.85, 0.76))
+	var look := EraArchitecture.get_look(theme_id)
 
-	var mat_ground := RealisticShaders.create_terrain_material(ground_tint, is_coastal)
-	var mat_stone := RealisticShaders.get_stone_mat(Color(0.92, 0.89, 0.83), 0.42)
-	var mat_cobble := RealisticShaders.get_cobble_mat(Color(0.93, 0.90, 0.84), 0.34, true)
+	var mat_ground := RealisticShaders.create_terrain_material(look["ground"], is_coastal)
+	var mat_stone := RealisticShaders.get_stone_mat(look["stone"], 0.42)
+	var mat_cobble := EraArchitecture.road_material(theme_id)
 	var mat_fertile := RealisticShaders.get_fertile_soil_mat(Color(0.74, 0.66, 0.54), 0.48)
 	var mat_water := RealisticShaders.create_water_material(Color(0.05, 0.25, 0.38), Color(0.13, 0.48, 0.58))
 	var mat_wood := RealisticShaders.get_wood_mat(Color(0.90, 0.84, 0.76), 0.58)
@@ -122,10 +132,10 @@ static func build_character_world(parent: Node3D, era_data: Dictionary, char_dat
 	_build_marketplace_zone(parent, theme_id, layout["market"], mat_stone, mat_cobble)
 
 	# 7. TOPLUMSAL MEYDAN VE ANITSAL YAPI (Karaktere Özgü Konumda!)
-	_build_social_zone(parent, era_id, theme_id, layout["social"], mat_stone, mat_cobble)
+	_build_social_zone(parent, theme_id, layout["social"], mat_stone, mat_cobble)
 
-	# 8. KORULAR, PARKLAR VE AĞAÇLI BULVARLAR
-	var tree_canopies := _populate_city_parks_and_groves(parent, theme_id, layout, mat_stone, mat_wood)
+	# 8. DÖNEME ÖZGÜ MAHALLELER, AĞAÇLAR VE SOKAK EŞYALARI
+	EraArchitecture.build_city(parent, theme_id, layout)
 
 	# 9. BÜYÜK SULAMA KANALLARI VE TERASLI TARIM BÖLGESİ (layout["basin"] -> layout["farm"])
 	var canal_root := Node3D.new()
@@ -208,8 +218,7 @@ static func build_character_world(parent: Node3D, era_data: Dictionary, char_dat
 		"mat_water": mat_water,
 		"canal_waters": canal_waters,
 		"crop_soil_meshes": crop_soil_meshes,
-		"crop_stalk_meshes": crop_stalk_meshes,
-		"tree_canopies": tree_canopies
+		"crop_stalk_meshes": crop_stalk_meshes
 	}
 
 
@@ -241,8 +250,8 @@ static func _build_ribbon_road(parent: Node3D, points: Array[Vector3], half_widt
 		var side := Vector3(-dir.z, 0.0, dir.x).normalized() * half_width
 		var lp := p - side
 		var rp := p + side
-		lp.y = sample_height(lp.x, lp.z, theme_id) + 0.035
-		rp.y = sample_height(rp.x, rp.z, theme_id) + 0.035
+		lp.y = sample_height(lp.x, lp.z, theme_id) + 0.07
+		rp.y = sample_height(rp.x, rp.z, theme_id) + 0.07
 		left_pts.append(lp)
 		right_pts.append(rp)
 		dists.append(acc_d)
@@ -256,12 +265,12 @@ static func _build_ribbon_road(parent: Node3D, points: Array[Vector3], half_widt
 		var u1 := dists[i + 1] * 0.22
 
 		st.set_uv(Vector2(0.0, u0)); st.add_vertex(v_l0)
-		st.set_uv(Vector2(1.0, u0)); st.add_vertex(v_r0)
 		st.set_uv(Vector2(1.0, u1)); st.add_vertex(v_r1)
+		st.set_uv(Vector2(1.0, u0)); st.add_vertex(v_r0)
 
 		st.set_uv(Vector2(0.0, u0)); st.add_vertex(v_l0)
-		st.set_uv(Vector2(1.0, u1)); st.add_vertex(v_r1)
 		st.set_uv(Vector2(0.0, u1)); st.add_vertex(v_l1)
+		st.set_uv(Vector2(1.0, u1)); st.add_vertex(v_r1)
 
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
@@ -333,87 +342,15 @@ static func _build_home_zone(parent: Node3D, theme_id: String, center: Vector3, 
 	var p_mi := CharacterMeshBuilder._add_mesh(home_root, patio, mat_cobble, Vector3(0.0, 0.03, -0.6), Vector3.ZERO, Vector3(1.22, 1.0, 0.92))
 	p_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var mat_wood := RealisticShaders.get_wood_mat(Color(0.88, 0.80, 0.72), 0.58)
-	var layout := CityArchitect3D.get_city_layout(theme_id)
-	var mat_plaster := RealisticShaders.get_plaster_mat(layout.get("wall_tint", Color(0.96, 0.93, 0.87)), 0.36)
-	var mat_roof := RealisticShaders.get_roof_mat(layout.get("roof_tint", Color(0.95, 0.88, 0.82)), 0.48)
-
 	for side in [-1.0, 1.0]:
 		var low_wall := BoxMesh.new()
 		low_wall.size = Vector3(0.42, 0.68, 7.2)
 		CharacterMeshBuilder._add_mesh(home_root, low_wall, mat_stone, Vector3(side * 8.8, 0.34, -1.2))
 
-	var house_body := StaticBody3D.new()
+	var house_body := Node3D.new()
 	house_body.position = Vector3(0.0, 0.0, 3.0)
 	home_root.add_child(house_body)
-	var h_col := CollisionShape3D.new()
-	var h_shape := BoxShape3D.new()
-	h_shape.size = Vector3(7.6, 4.0, 4.2)
-	h_col.shape = h_shape
-	h_col.position = Vector3(0.0, 2.0, 0.0)
-	house_body.add_child(h_col)
-
-	_build_themed_house_mesh(house_body, theme_id, mat_stone, mat_wood, mat_plaster, mat_roof)
-
-
-static func _build_themed_house_mesh(house_body: Node3D, theme_id: String, mat_stone: Material, mat_wood: Material, mat_plaster: Material, mat_roof: Material) -> void:
-	var mat_dark_wood := RealisticShaders.get_wood_mat(Color(0.56, 0.44, 0.34), 0.65)
-	var mat_clay := RealisticShaders.get_roof_mat(Color(0.90, 0.74, 0.62), 0.85)
-
-	var plinth := BoxMesh.new()
-	plinth.size = Vector3(6.8, 0.50, 3.8)
-	CharacterMeshBuilder._add_mesh(house_body, plinth, mat_stone, Vector3(0.0, 0.25, 0.0))
-
-	var chimney := BoxMesh.new()
-	chimney.size = Vector3(0.54, 1.5, 0.54)
-	CharacterMeshBuilder._add_mesh(house_body, chimney, mat_stone, Vector3(-2.0, 3.4, 0.45))
-
-	var wall_mat: Material = mat_stone if (theme_id == "hittite_palace" or theme_id == "urartian_quarry" or theme_id == "seljuk_caravanserai") else mat_plaster
-	var walls := BoxMesh.new()
-	walls.size = Vector3(6.4, 2.55, 3.5)
-	CharacterMeshBuilder._add_mesh(house_body, walls, wall_mat, Vector3(0.0, 1.72, 0.0))
-
-	for cx in [-3.18, 3.18]:
-		for cz in [-1.72, 1.72]:
-			var post := BoxMesh.new()
-			post.size = Vector3(0.18, 2.58, 0.18)
-			CharacterMeshBuilder._add_mesh(house_body, post, mat_dark_wood, Vector3(cx, 1.72, cz))
-
-	var lintel_beam := BoxMesh.new()
-	lintel_beam.size = Vector3(6.58, 0.16, 3.66)
-	CharacterMeshBuilder._add_mesh(house_body, lintel_beam, mat_dark_wood, Vector3(0.0, 2.96, 0.0))
-
-	var door_frame := BoxMesh.new()
-	door_frame.size = Vector3(1.20, 2.0, 0.16)
-	CharacterMeshBuilder._add_mesh(house_body, door_frame, mat_stone, Vector3(0.0, 1.40, -1.76))
-	var door_leaf := BoxMesh.new()
-	door_leaf.size = Vector3(0.94, 1.82, 0.18)
-	CharacterMeshBuilder._add_mesh(house_body, door_leaf, mat_dark_wood, Vector3(0.0, 1.34, -1.78))
-
-	for wx in [-1.96, 1.96]:
-		var win_frame := BoxMesh.new()
-		win_frame.size = Vector3(0.98, 0.98, 0.14)
-		CharacterMeshBuilder._add_mesh(house_body, win_frame, mat_dark_wood, Vector3(wx, 1.76, -1.76))
-
-	var roof_i := PrismMesh.new()
-	roof_i.size = Vector3(7.0, 1.08, 4.05)
-	CharacterMeshBuilder._add_mesh(house_body, roof_i, mat_roof, Vector3(0.0, 3.55, 0.0))
-
-	var pergola := BoxMesh.new()
-	pergola.size = Vector3(4.8, 0.10, 1.55)
-	CharacterMeshBuilder._add_mesh(house_body, pergola, mat_wood, Vector3(0.0, 2.58, -2.45))
-	for px in [-2.2, 2.2]:
-		var p_post := CylinderMesh.new()
-		p_post.top_radius = 0.07
-		p_post.bottom_radius = 0.08
-		p_post.height = 2.52
-		CharacterMeshBuilder._add_mesh(house_body, p_post, mat_wood, Vector3(px, 1.26, -3.05))
-
-	for ax in [-1.45, 1.55]:
-		var amph := SphereMesh.new()
-		amph.radius = 0.24
-		amph.height = 0.64
-		CharacterMeshBuilder._add_mesh(house_body, amph, mat_clay, Vector3(ax, 0.56, -2.15))
+	EraArchitecture.build_home(house_body, theme_id)
 
 
 static func _build_work_zone(parent: Node3D, theme_id: String, center: Vector3, mat_stone: Material, mat_cobble: Material, _mat_fertile: Material, mat_water: Material) -> void:
@@ -440,6 +377,9 @@ static func _build_work_zone(parent: Node3D, theme_id: String, center: Vector3, 
 			var sea := BoxMesh.new()
 			sea.size = Vector3(95.0, 0.50, 290.0)
 			CharacterMeshBuilder._add_mesh(work_root, sea, mat_water, Vector3(-52.0, -0.34 - wy, 0.0))
+			if theme_id == "coastal_desalination":
+				EraArchitecture.build_work(work_root, theme_id)
+				return
 			for pz in [-24.0, -8.0, 8.0, 24.0]:
 				var pier := BoxMesh.new()
 				pier.size = Vector3(16.5, 0.22, 3.2)
@@ -515,12 +455,7 @@ static func _build_work_zone(parent: Node3D, theme_id: String, center: Vector3, 
 			CharacterMeshBuilder._add_mesh(work_root, loco_boiler, mat_steel, Vector3(-5.8, 1.65, -4.2), Vector3(90.0, 0.0, 0.0))
 
 		_:
-			var mason_hall := BoxMesh.new()
-			mason_hall.size = Vector3(7.8, 4.0, 18.5)
-			CharacterMeshBuilder._add_mesh(work_root, mason_hall, mat_stone, Vector3(-10.5, 2.0, 0.0))
-			var roof_w := PrismMesh.new()
-			roof_w.size = Vector3(8.4, 1.3, 19.2)
-			CharacterMeshBuilder._add_mesh(work_root, roof_w, RealisticShaders.get_roof_mat(), Vector3(-10.5, 4.65, 0.0))
+			EraArchitecture.build_work(work_root, theme_id)
 
 
 static func _build_marketplace_zone(parent: Node3D, theme_id: String, center: Vector3, mat_stone: Material, mat_cobble: Material) -> void:
@@ -538,21 +473,12 @@ static func _build_marketplace_zone(parent: Node3D, theme_id: String, center: Ve
 	bf_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var mat_wood := RealisticShaders.get_wood_mat(Color(0.88, 0.82, 0.74), 0.58)
-	var mat_canopy_rust := RealisticShaders.get_awning_mat(Color(0.98, 0.94, 0.88), 0.65)
-	var mat_canopy_olive := RealisticShaders.get_awning_mat(Color(0.84, 0.90, 0.80), 0.65)
-	var mat_clay := RealisticShaders.get_roof_mat(Color(0.90, 0.76, 0.64), 0.85)
-	var mat_burlap := RealisticShaders.get_cloth_mat(Color(0.80, 0.70, 0.54), 1.40)
 
-	# Büyük Şehir Çarşısı: 6 komşu esnaf tezgâhı!
-	var neighbor_stalls := [
-		{"pos": Vector3(6.2, 0.0, -4.8), "rot": -28.0, "mat": mat_canopy_olive},
-		{"pos": Vector3(6.6, 0.0, 4.8), "rot": -152.0, "mat": mat_canopy_rust},
-		{"pos": Vector3(-6.4, 0.0, -5.2), "rot": 24.0, "mat": mat_canopy_rust},
-		{"pos": Vector3(-6.6, 0.0, 4.6), "rot": 148.0, "mat": mat_canopy_olive},
-		{"pos": Vector3(0.5, 0.0, -8.4), "rot": 0.0, "mat": mat_canopy_rust},
-		{"pos": Vector3(0.5, 0.0, 8.4), "rot": 180.0, "mat": mat_canopy_olive}
-	]
-	for ns in neighbor_stalls:
+	# Büyük Şehir Çarşısı: her tezgâhın ayrı malı ve satıcısı vardır (satıcılar WorldController'da)
+	var tint := Color.from_hsv(float(absi(hash(theme_id)) % 100) / 100.0, 0.34, 0.98)
+	var canopies := [RealisticShaders.get_awning_mat(tint, 0.65), RealisticShaders.get_awning_mat(Color(0.98, 0.94, 0.86), 0.65)]
+	for i in range(MARKET_STALLS.size()):
+		var ns: Dictionary = MARKET_STALLS[i]
 		var st_node := Node3D.new()
 		st_node.position = ns["pos"]
 		st_node.rotation_degrees.y = float(ns["rot"])
@@ -567,7 +493,7 @@ static func _build_marketplace_zone(parent: Node3D, theme_id: String, center: Ve
 
 		var top_c := BoxMesh.new()
 		top_c.size = Vector3(3.1, 0.07, 1.88)
-		CharacterMeshBuilder._add_mesh(st_node, top_c, ns["mat"], Vector3(0.0, 2.34, 0.04), Vector3(8.0, 0.0, 0.0))
+		CharacterMeshBuilder._add_mesh(st_node, top_c, canopies[i % 2], Vector3(0.0, 2.34, 0.04), Vector3(8.0, 0.0, 0.0))
 		for sx in [-1.24, 1.24]:
 			for sz in [-0.52, 0.52]:
 				var pole := CylinderMesh.new()
@@ -576,17 +502,7 @@ static func _build_marketplace_zone(parent: Node3D, theme_id: String, center: Ve
 				pole.height = 2.32
 				CharacterMeshBuilder._add_mesh(st_node, pole, mat_wood, Vector3(sx, 1.16, sz))
 
-		var crate := BoxMesh.new()
-		crate.size = Vector3(0.56, 0.32, 0.46)
-		CharacterMeshBuilder._add_mesh(st_node, crate, mat_wood, Vector3(-0.68, 1.05, 0.0))
-		var sack_m := SphereMesh.new()
-		sack_m.radius = 0.25
-		sack_m.height = 0.42
-		CharacterMeshBuilder._add_mesh(st_node, sack_m, mat_burlap, Vector3(0.0, 1.04, 0.05), Vector3.ZERO, Vector3(1.15, 0.85, 0.95))
-		var amph_m := SphereMesh.new()
-		amph_m.radius = 0.20
-		amph_m.height = 0.54
-		CharacterMeshBuilder._add_mesh(st_node, amph_m, mat_clay, Vector3(0.68, 1.12, -0.05))
+		EraArchitecture.build_goods(st_node, ns["trade"], theme_id)
 
 	var m_col := CylinderMesh.new()
 	m_col.top_radius = 0.22
@@ -595,7 +511,7 @@ static func _build_marketplace_zone(parent: Node3D, theme_id: String, center: Ve
 	CharacterMeshBuilder._add_mesh(market_root, m_col, mat_stone, Vector3(1.2, 1.6, 0.4))
 
 
-static func _build_social_zone(parent: Node3D, era_id: String, theme_id: String, center: Vector3, mat_stone: Material, mat_cobble: Material) -> void:
+static func _build_social_zone(parent: Node3D, theme_id: String, center: Vector3, mat_stone: Material, mat_cobble: Material) -> void:
 	var social_root := Node3D.new()
 	social_root.name = "ToplumsalAlan"
 	var sy := sample_height(center.x, center.z, theme_id)
@@ -619,120 +535,10 @@ static func _build_social_zone(parent: Node3D, era_id: String, theme_id: String,
 		bench.size = Vector3(4.2, 0.48, 0.68)
 		CharacterMeshBuilder._add_mesh(social_root, bench, mat_stone, Vector3(-1.8, 0.24, bz))
 
-	var sanct_body := StaticBody3D.new()
+	var sanct_body := Node3D.new()
 	sanct_body.position = Vector3(9.5, 0.0, -3.5)
 	social_root.add_child(sanct_body)
-	var s_col := CollisionShape3D.new()
-	var s_box := BoxShape3D.new()
-	s_box.size = Vector3(6.2, 6.8, 13.5)
-	s_col.shape = s_box
-	s_col.position = Vector3(0.0, 3.4, 0.0)
-	sanct_body.add_child(s_col)
-
-	var layout := CityArchitect3D.get_city_layout(theme_id)
-	var mat_roof := RealisticShaders.get_roof_mat(layout.get("roof_tint", Color(0.92, 0.78, 0.68)))
-	var mat_plaster := RealisticShaders.get_plaster_mat(layout.get("wall_tint", Color(0.95, 0.92, 0.86)))
-
-	var podium := BoxMesh.new()
-	podium.size = Vector3(6.0, 1.1, 13.2)
-	CharacterMeshBuilder._add_mesh(sanct_body, podium, mat_stone, Vector3(0.0, 0.55, 0.0))
-
-	if era_id == "era_1_antiquity":
-		var cella := BoxMesh.new()
-		cella.size = Vector3(3.8, 4.4, 10.6)
-		CharacterMeshBuilder._add_mesh(sanct_body, cella, mat_plaster, Vector3(0.8, 3.3, 0.0))
-		for cz in [-4.8, -2.4, 0.0, 2.4, 4.8]:
-			var t_col := CylinderMesh.new()
-			t_col.top_radius = 0.36
-			t_col.bottom_radius = 0.44
-			t_col.height = 4.5
-			CharacterMeshBuilder._add_mesh(sanct_body, t_col, mat_stone, Vector3(-1.9, 3.35, cz))
-		var entablature := BoxMesh.new()
-		entablature.size = Vector3(5.8, 0.52, 13.0)
-		CharacterMeshBuilder._add_mesh(sanct_body, entablature, mat_stone, Vector3(0.0, 5.85, 0.0))
-		var pediment := PrismMesh.new()
-		pediment.size = Vector3(13.2, 1.65, 5.9)
-		CharacterMeshBuilder._add_mesh(sanct_body, pediment, mat_roof, Vector3(0.0, 6.92, 0.0), Vector3(0.0, 90.0, 0.0))
-	else:
-		var hall_b := BoxMesh.new()
-		hall_b.size = Vector3(5.4, 4.5, 12.2)
-		CharacterMeshBuilder._add_mesh(sanct_body, hall_b, mat_stone, Vector3(0.0, 3.35, 0.0))
-		var dome_m := SphereMesh.new()
-		dome_m.radius = 3.2
-		dome_m.height = 3.4
-		CharacterMeshBuilder._add_mesh(sanct_body, dome_m, mat_roof, Vector3(0.0, 5.9, 0.0))
-
-
-# =============================================================================
-# BÜYÜK ŞEHİR KORULARI, BULVAR SELVİLERİ VE PARK AĞAÇLARI
-# =============================================================================
-static func _populate_city_parks_and_groves(parent: Node3D, theme_id: String, layout: Dictionary, _mat_stone: Material, _mat_wood: Material) -> Array[MeshInstance3D]:
-	var details_root := Node3D.new()
-	details_root.name = "CityParksAndGroves"
-	parent.add_child(details_root)
-
-	var mat_trunk := RealisticShaders.get_bark_mat(Color(0.88, 0.82, 0.75), 0.90)
-	var mat_foliage := RealisticShaders.get_foliage_mat(Color(0.90, 0.94, 0.84), 0.72)
-	var mat_cypress := RealisticShaders.get_foliage_mat(Color(0.68, 0.78, 0.64), 0.85)
-	var canopies: Array[MeshInstance3D] = []
-	var is_coastal: bool = bool(layout.get("coastal", false))
-	var has_river: bool = bool(layout.get("has_river", false))
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = theme_id.hash() + 4242
-
-	# 26 adet büyük şehir çınarı/zeytin ağacı
-	for _i in range(26):
-		var tx := rng.randf_range(-84.0, 84.0)
-		var tz := rng.randf_range(-84.0, 84.0)
-		if is_coastal and tx < -44.0:
-			continue
-		if has_river and absf(tz + 2.0) < 10.0:
-			continue
-		if CityArchitect3D._is_near_key_zone(Vector2(tx, tz), layout, 13.0):
-			continue
-		if absf(tx) < 5.5 or absf(tz) < 5.5:
-			continue
-		var ty := sample_height(tx, tz, theme_id)
-		var sc := rng.randf_range(1.15, 1.65)
-		var t_node := Node3D.new()
-		t_node.position = Vector3(tx, ty, tz)
-		t_node.scale = Vector3.ONE * sc
-		details_root.add_child(t_node)
-
-		var trunk := CylinderMesh.new()
-		trunk.top_radius = 0.19
-		trunk.bottom_radius = 0.31
-		trunk.height = 2.0
-		CharacterMeshBuilder._add_mesh(t_node, trunk, mat_trunk, Vector3(0.0, 1.0, 0.0))
-
-		for leaf_cfg in [
-			{"pos": Vector3(0.0, 2.82, 0.0), "scl": Vector3(1.38, 0.82, 1.35)},
-			{"pos": Vector3(-0.78, 2.48, 0.36), "scl": Vector3(1.05, 0.72, 1.02)},
-			{"pos": Vector3(0.80, 2.50, -0.32), "scl": Vector3(1.08, 0.74, 1.0)}
-		]:
-			var crown := SphereMesh.new()
-			crown.radius = 0.96
-			crown.height = 1.65
-			var c_mi := CharacterMeshBuilder._add_mesh(t_node, crown, mat_foliage, leaf_cfg["pos"], Vector3.ZERO, leaf_cfg["scl"])
-			canopies.append(c_mi)
-
-	# Ana İmparatorluk Bulvarları Boyunca Selvi Ağaçları Dizisi
-	for step_c in [-72.0, -52.0, -32.0, -14.0, 14.0, 32.0, 52.0, 72.0]:
-		for side_x in [-4.5, 4.5]:
-			var cy := sample_height(side_x, step_c, theme_id)
-			var tr := CylinderMesh.new()
-			tr.top_radius = 0.11
-			tr.bottom_radius = 0.16
-			tr.height = 1.2
-			CharacterMeshBuilder._add_mesh(details_root, tr, mat_trunk, Vector3(side_x, cy + 0.60, step_c))
-			var cone_c := CylinderMesh.new()
-			cone_c.top_radius = 0.15
-			cone_c.bottom_radius = 0.58
-			cone_c.height = 3.6
-			CharacterMeshBuilder._add_mesh(details_root, cone_c, mat_cypress, Vector3(side_x, cy + 2.6, step_c))
-
-	return canopies
+	EraArchitecture.build_monument(sanct_body, theme_id)
 
 
 static func apply_irrigation_level(world_refs: Dictionary, ratio: float) -> void:
@@ -764,11 +570,3 @@ static func apply_irrigation_level(world_refs: Dictionary, ratio: float) -> void
 		if mi:
 			mi.material_override = mat_stalk
 			mi.scale = Vector3(1.0, stalk_scale_y, 1.0)
-
-	var canopies: Array = world_refs.get("tree_canopies", [])
-	var leaf_col := Color(0.88, 0.92, 0.80).lerp(Color(0.76, 0.98, 0.76), clamped_r)
-	var mat_leaf := RealisticShaders.get_foliage_mat(leaf_col, 0.72)
-	for cm in canopies:
-		var mi := cm as MeshInstance3D
-		if mi:
-			mi.material_override = mat_leaf
