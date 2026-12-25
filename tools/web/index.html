@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Çağlar Boyunca Kuraklıklar</title>
+<meta name="claude:search" content="Çağlar Boyunca Kuraklıklar oyununun tarayıcıda oynanan güncel sürümü">
+<style>
+html, body { margin: 0; height: 100%; background: #14100c; color: #f3e3c3; font: 16px/1.5 Georgia, "Times New Roman", serif; overflow: hidden; }
+#canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#canvas:focus { outline: none; }
+#yukleme { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; background: #14100c; }
+#yukleme h1 { margin: 0; font-size: 28px; font-weight: 600; color: #ffd983; text-wrap: balance; }
+#yukleme p { margin: 0; max-width: 46ch; }
+progress { width: min(360px, 80vw); height: 10px; accent-color: #d99a3c; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Tarayıcınız oyunu çizemiyor.</canvas>
+<div id="yukleme" role="status">
+<h1>Çağlar Boyunca Kuraklıklar</h1>
+<progress id="cubuk" max="1" value="0" aria-label="Yükleniyor"></progress>
+<p id="durum">Oyun indiriliyor…</p>
+</div>
+<script>
+// Motor dosyası tek parça için fazla büyük; iki parça olarak saklanır, burada birleştirilir.
+const PARCALAR = __PARCALAR__;
+const BOYUTLAR = __BOYUTLAR__;
+const asilFetch = window.fetch.bind(window);
+window.fetch = async (girdi, ayar) => {
+  const yol = new URL(typeof girdi === "string" ? girdi : girdi.url, location.href).pathname.split("/").pop();
+  if (!PARCALAR[yol]) return asilFetch(girdi, ayar);
+  const yanitlar = await Promise.all(PARCALAR[yol].map((p) => asilFetch(p, { credentials: "same-origin" })));
+  for (const y of yanitlar) if (!y.ok) throw new Error("Dosya indirilemedi: " + y.status);
+  const akis = new ReadableStream({
+    async start(k) {
+      try {
+        for (const y of yanitlar) {
+          const okur = y.body.getReader();
+          for (;;) { const { done, value } = await okur.read(); if (done) break; k.enqueue(value); }
+        }
+        k.close();
+      } catch (e) { k.error(e); }
+    }
+  });
+  return new Response(akis, { headers: { "Content-Type": yol.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" } });
+};
+</script>
+<script src="oyun.js"></script>
+<script>
+const durum = document.getElementById("durum"), cubuk = document.getElementById("cubuk"), kutu = document.getElementById("yukleme");
+const hata = (e) => { kutu.style.display = "grid"; cubuk.hidden = true; durum.textContent = "Oyun açılamadı: " + (e && e.message ? e.message : e); };
+const eksik = Engine.getMissingFeatures({ threads: false });
+if (eksik.length) hata("tarayıcıda eksik özellik: " + eksik.join(", "));
+else new Engine({
+  executable: "oyun", mainPack: "oyun.pck", canvas: document.getElementById("canvas"),
+  canvasResizePolicy: 2, focusCanvas: true, experimentalVK: false, args: [], gdextensionLibs: [],
+  ensureCrossOriginIsolationHeaders: false, fileSizes: BOYUTLAR
+}).startGame({
+  onProgress(simdi, toplam) {
+    if (toplam > 0) { cubuk.value = simdi / toplam; durum.textContent = simdi < toplam ? "Oyun indiriliyor… %" + Math.round(100 * simdi / toplam) : "Şehirler kuruluyor…"; }
+  }
+}).then(() => { kutu.style.display = "none"; }, hata);
+</script>
+</body>
+</html>

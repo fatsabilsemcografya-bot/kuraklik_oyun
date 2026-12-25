@@ -16,6 +16,9 @@
   - **Dinamik Kuraklık Pazarı:** Ürün fiyatlandırma, NPC müşteri teklifleri ve pazarlık
   - **4×5 Grid Envanter & 4×4 Ev Sandığı / Ev Stoğu** (pasif kuraklık koruması)
   - **2 Turlu Stratejik İkili Diyaloglar** ve tarihsel soy zinciri (başarısız olan karakterlerin tarihten silinmesi)
+  - **Kişiye özel hikâye:** her karakterin görev sırası, ek görevi, soruları ve sokak konuşmaları farklıdır (`scripts/CharacterStories.gd`)
+  - **Risk sayacı:** riskli kararın telafisi yoktur; 3 riskli karar alan karakter tarihten silinir
+  - **Serbest Alan:** ana menüden açılan süresiz, görevsiz gezinti modu
 
 ## Çalıştırma
 - **Godot Engine 4.x (4.7+ önerilir)** ile `project.godot` dosyasını açarak veya Windows üzerinde `OYUNU_BASLAT.bat` betiğini çalıştırarak doğrudan başlatabilirsiniz.
@@ -28,3 +31,10 @@
 - **Oyunda Dene:** seçili karakterle gerçek oyunu, eklemelerinizle birlikte sağ tarafta başlatır.
 - **Yenile (F5):** `scripts/` veya `scenes/` içindeki bir dosya değişince düğme uyarı verir; basınca yeni kod yüklenir.
 - Eklemeler her karakterin şehrine ayrı ayrı `data/ozel_eklemeler.json` dosyasına otomatik kaydedilir ve asıl oyunda da görünür. Oyunu dışa aktarırken (export) kaynak filtresine `data/*.json` ekleyin.
+
+## Tarayıcı sürümü
+`tools/web_yayin.sh`, oyunun tarayıcıda çalışan küçültülmüş kopyasını (~45 MB) derler; proje dosyalarını değiştirmez.
+```bash
+GODOT=<godot 4.7.2 yolu> SABLON=<web_nothreads_release.zip> tools/web_yayin.sh <çıktı klasörü>
+```
+Online oda kurma ve Test Ekranı yalnızca bilgisayar sürümünde vardır. Koda yeni bir emoji eklenirse `assets/fonts` altındaki yazı tiplerine de eklenmelidir.

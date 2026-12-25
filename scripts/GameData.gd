@@ -7,6 +7,9 @@ signal quest_updated(step_index: int, total_steps: int, quest_text: String, targ
 signal inventory_changed()
 signal market_changed()
 signal farm_changed()
+signal activity_done(event: String) # balik, hasat, ekim, uretim, sandik, satis
+
+const CharacterStories = preload("res://scripts/CharacterStories.gd")
 
 const INV_COLS := 5
 const INV_ROWS := 4
@@ -46,6 +49,7 @@ var selected_char_index: int = 0
 
 var lineage_history: Array[Dictionary] = []
 var erased_character_ids: Array[String] = []
+var free_mode: bool = false # Serbest Alan: süre, görev ve tarihten silinme yok
 var legacy_water_bonus: float = 0.0
 var legacy_food_bonus: float = 0.0
 var legacy_order_bonus: float = 0.0
@@ -136,6 +140,7 @@ func reset_campaign() -> void:
 	selected_char_index = 0
 	lineage_history.clear()
 	erased_character_ids.clear()
+	free_mode = false
 	legacy_water_bonus = 0.0
 	legacy_food_bonus = 0.0
 	legacy_order_bonus = 0.0
@@ -195,6 +200,13 @@ func get_selected_character() -> Dictionary:
 	return chars[clampi(selected_char_index, 0, chars.size() - 1)]
 
 
+func apply_resource_delta(dw: float, df: float, d_order: float) -> void:
+	water = clampf(water + dw, 0.0, 100.0)
+	food = clampf(food + df, 0.0, 100.0)
+	social_order = clampf(social_order + d_order, 0.0, 100.0)
+	stats_changed.emit(water, food, social_order, drought_time_left)
+
+
 func start_mission_stats() -> void:
 	var ch := get_selected_character()
 	var cid: String = ch.get("id", "ionian_fisherman")
@@ -206,7 +218,7 @@ func start_mission_stats() -> void:
 	drought_time_left = max_drought_time
 	var roster := get_civilization_roster(cid)
 	currency_name = roster.get("currency", "Akçe")
-	coins = 120
+	coins = 1000 if free_mode else 120
 	active_market_weather_idx = 0
 	farm_state = {"planted": false, "crop_id": "", "progress": 0.0, "duration": 16.0, "watered": false, "ready": false}
 	_reset_storage_grids(cid)
@@ -626,6 +638,7 @@ func accept_buyer_offer(offer: Dictionary) -> String:
 	var item_name: String = offer.get("item_name", "Ürün")
 	market_stall_slots[s_idx] = null
 	coins += price
+	activity_done.emit("satis")
 	social_order = clampf(social_order + 2.0, 0.0, 100.0)
 	stats_changed.emit(water, food, social_order, drought_time_left)
 	market_changed.emit()
@@ -677,6 +690,7 @@ func produce_character_specialty_good() -> Dictionary:
 	var prod_id: String = roster.get("specialty_item", "salted_fish")
 	var def := get_item_def(prod_id)
 	if add_item_to_grid(inventory_slots, prod_id, 1):
+		activity_done.emit("uretim")
 		return {"ok": true, "msg": "⚒ Üretim Başarılı: 1x %s üretildi ve çantana eklendi! Pazar tezgâhında satabilirsin." % def["name"]}
 	return {"ok": false, "msg": "Çantan tamamen dolu!"}
 
@@ -920,6 +934,7 @@ func transfer_inventory_to_chest(inv_idx: int) -> bool:
 	if add_item_to_grid(home_chest_slots, entry["id"], int(entry["qty"])):
 		inventory_slots[inv_idx] = null
 		inventory_changed.emit()
+		activity_done.emit("sandik")
 		return true
 	return false
 
@@ -1060,6 +1075,7 @@ func plant_farm_crop(crop_id: String) -> Dictionary:
 	}
 	stats_changed.emit(water, food, social_order, drought_time_left)
 	farm_changed.emit()
+	activity_done.emit("ekim")
 	return {"ok": true, "msg": "%s ekildi! Sularsanız 2 kat hızlı büyür." % crop["name"]}
 
 
@@ -1101,6 +1117,7 @@ func harvest_farm_crop() -> Dictionary:
 	add_item_to_grid(inventory_slots, r_item, r_qty)
 	food = clampf(food + b_food, 0.0, 100.0)
 	coins += b_coins
+	activity_done.emit("hasat")
 	farm_state = {"planted": false, "crop_id": "", "progress": 0.0, "duration": 14.0, "watered": false, "ready": false}
 	stats_changed.emit(water, food, social_order, drought_time_left)
 	market_changed.emit()
@@ -1144,64 +1161,39 @@ func build_complex_dialogue_turn1(step: Dictionary, npc_id: String) -> Array:
 		expanded.append(c0)
 
 	# 2. Pazar Hazinesinden Sikke Destekli Seçenek (Kompleks Ekonomi Entegrasyonu!)
+	var story := CharacterStories.get_npc_story(get_selected_character()["id"], npc_id)
 	var coin_cost := 35
 	expanded.append({
 		"tag": "Hazine / Ticaret (-%d %s)" % [coin_cost, currency_name],
-		"text": "Pazar gelirimizden %d %s kaynak aktarıp ek su ve erzak temin edelim." % [coin_cost, currency_name],
+		"text": str(story["sikke"]) % ("%d %s" % [coin_cost, currency_name]),
 		"requires_coins": coin_cost,
 		"water": 14, "food": 14, "order": 16,
 		"reply": "Cömert finansman desteği sorunu hızla çözdü; halk ticaretin gücüne güvendi!"
 	})
 
 	# 3. Çantadaki Ürünü Paylaşma Seçeneği (Balık / Tohum / Su Amforası Kontrolü!)
-	var needed_item := "salted_fish" if npc_id == "npc_farmer" else ("water_amphora" if npc_id == "npc_priest" else "barley_ration")
+	var needed_item: String = story["esya"][0]
 	var item_def := get_item_def(needed_item)
 	expanded.append({
 		"tag": "Çantadan Paylaş (1x %s)" % item_def["name"],
-		"text": "Çantamdaki %s stoğumu doğrudan paylaşıyorum; hemen uygulamaya geçelim." % item_def["name"],
+		"text": story["esya"][1],
 		"requires_item": needed_item,
 		"water": 16, "food": 16, "order": 14,
-		"reply": "Kendi emeğinle ürettiğin %s anında yaraya merhem oldu! Büyük takdir topladın." % item_def["name"]
+		"reply": "Paylaştığın %s anında yaraya merhem oldu! Büyük takdir topladın." % item_def["name"]
 	})
 
 	# 4. Orijinal sert / riskli seçenek
 	if base_choices.size() >= 2:
 		var c1: Dictionary = (base_choices[1] as Dictionary).duplicate(true)
 		c1["tag"] = "Sert / Riskli Karar"
+		c1["risky"] = true
 		expanded.append(c1)
 
 	return expanded
 
 
 func build_complex_dialogue_turn2(npc_id: String, npc_name: String) -> Dictionary:
-	match npc_id:
-		"npc_farmer":
-			return {
-				"question": "%s: 'İlk adımı attık ama kuraklık mevsimi uzun sürecek. Tarla ve gıda için ikinci hamlemiz ne olsun?'" % npc_name,
-				"choices": [
-					{"tag": "Kurakçıl Ekim", "text": "Tarlada siyez ve nohut ekimine ağırlık verip ev kilerini dolduralım.", "water": 4, "food": 8, "order": 4, "coins": 0, "reward_item": "siyez_seeds", "reply": "Harika plan! Sana ekim için fazladan Ata Tohumu verdim."},
-					{"tag": "Balık & Pazar", "text": "İskeleden balık tutup pazarda yüksek değerden satarak gelir yaratalım.", "water": 2, "food": 4, "order": 4, "coins": 30, "reward_item": "salted_fish", "reply": "Akıllıca! Pazar desteği için 30 %s ve 1x Tuzlanmış Balık ayrıldı." % currency_name},
-					{"tag": "Sıkı Tasarruf", "text": "Gece sulamasına geçip su tüketimini yarıya indirelim.", "water": 10, "food": 2, "order": 5, "coins": 0, "reward_item": "waterskin", "reply": "Gece sulaması buharlaşmayı durdurdu; +10 Su kazandık!"}
-				]
-			}
-		"npc_priest":
-			return {
-				"question": "%s: 'Halkın morali kritik eşikte. Toplumsal dayanışmayı nasıl kalıcı kılalım?'" % npc_name,
-				"choices": [
-					{"tag": "Ortak Kiler", "text": "Her hanenin ev stoğu yapmasını teşvik edip paylaşım ağı kuralım.", "water": 6, "food": 6, "order": 10, "coins": 0, "reward_item": "water_amphora", "reply": "Dayanışma ağı kuruldu! Ev stoğun için 1x Su Amforası hediye edildi."},
-					{"tag": "Adil Pazar Yasası", "text": "Pazarda aşırı karaborsayı yasaklayıp dürüst esnafı destekleyelim.", "water": 2, "food": 4, "order": 12, "coins": 25, "reward_item": "royal_seal", "reply": "Adil pazar beratı ilan edildi; halkın güveni yükseldi!"},
-					{"tag": "Su Nöbeti", "text": "Tapınak/Vakıf gözetiminde saatli su dağıtım defteri tutalım.", "water": 10, "food": 2, "order": 8, "coins": 0, "reward_item": "waterskin", "reply": "Tek damla su bile israf edilmeyecek!"}
-				]
-			}
-		_:
-			return {
-				"question": "%s: 'Su kaynaklarını ve kervan yollarını koruduk. Güvenlik ve ikmal düzenimiz nasıl sürsün?'" % npc_name,
-				"choices": [
-					{"tag": "Ortak Devriye", "text": "Pazar alanı, iskele ve tarla hattında ortak devriye kuralım.", "water": 6, "food": 6, "order": 10, "coins": 20, "reward_item": "waterskin", "reply": "Tüm bölgeler güvende; ticaret rahatça işleyebilir!"},
-					{"tag": "Su Diplomasisi", "text": "Komşu köylerle taşkın suyunu paylaşarak barış anlaşması yapalım.", "water": 8, "food": 8, "order": 8, "coins": 0, "reward_item": "barley_ration", "reply": "Su diplomasisi çatışmayı bitirdi, komşulardan erzak geldi!"},
-					{"tag": "Sarnıç Takviyesi", "text": "Muhafızları kireç harcıyla sarnıç duvarlarını güçlendirmeye verelim.", "water": 12, "food": 0, "order": 6, "coins": 0, "reward_item": "lime_mortar", "reply": "Sarnıç duvarları sapasağlam oldu!"}
-				]
-			}
+	return CharacterStories.build_turn2(get_selected_character()["id"], npc_id, npc_name)
 
 
 func _build_database() -> void:
@@ -1219,7 +1211,7 @@ func _build_database() -> void:
 			"title": "İLK ÇAĞ: GEÇ TUNÇ ÇAĞI MEGA KURAKLIĞI",
 			"dates": "MÖ 1200 – MÖ 700",
 			"banner": "res://assets/textures/ui/era_1_antiquity.png",
-			"duration": 210.0,
+			"duration": 270.0,
 			"drain_rates": {"water": 0.42, "food": 0.36, "order": 0.25},
 			"sky_top": Color(0.54, 0.34, 0.15),
 			"sky_horizon": Color(0.84, 0.66, 0.42),
@@ -1542,7 +1534,7 @@ func _build_database() -> void:
 			"title": "ORTA ÇAĞ: İKLİM ANOMALİSİ VE KEHRİZ KRİZİ",
 			"dates": "MS 800 – 1300",
 			"banner": "res://assets/textures/ui/era_2_medieval.png",
-			"duration": 195.0,
+			"duration": 255.0,
 			"drain_rates": {"water": 0.48, "food": 0.40, "order": 0.30},
 			"sky_top": Color(0.46, 0.30, 0.16),
 			"sky_horizon": Color(0.80, 0.62, 0.38),
@@ -1865,7 +1857,7 @@ func _build_database() -> void:
 			"title": "YENİ VE YAKIN ÇAĞ: BÜYÜK KITLIK VE EL NİÑO KURAKLIĞI",
 			"dates": "1590 – 1878",
 			"banner": "res://assets/textures/ui/era_3_early_modern.png",
-			"duration": 185.0,
+			"duration": 245.0,
 			"drain_rates": {"water": 0.52, "food": 0.46, "order": 0.34},
 			"sky_top": Color(0.44, 0.30, 0.18),
 			"sky_horizon": Color(0.78, 0.60, 0.38),
@@ -2188,7 +2180,7 @@ func _build_database() -> void:
 			"title": "GÜNÜMÜZ: ANTROPOSEN İKLİM KRİZİ VE SIFIR GÜNÜ",
 			"dates": "1930 – GÜNÜMÜZ (2026+)",
 			"banner": "res://assets/textures/ui/era_4_modern.png",
-			"duration": 175.0,
+			"duration": 235.0,
 			"drain_rates": {"water": 0.58, "food": 0.50, "order": 0.38},
 			"sky_top": Color(0.36, 0.34, 0.28),
 			"sky_horizon": Color(0.76, 0.60, 0.42),

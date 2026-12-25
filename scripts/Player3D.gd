@@ -36,6 +36,9 @@ var has_click_destination: bool = false
 var click_destination: Vector3 = Vector3.ZERO
 var pending_interact_target: Node3D = null
 var stuck_timer: float = 0.0
+var detour_dir: Vector3 = Vector3.ZERO # Engele çarpınca çevresinden dolaşma yönü
+var detour_timer: float = 0.0
+var detour_side: float = 0.0
 var last_pos_check: Vector3 = Vector3.ZERO
 
 # Sağ tık sürükleme vs sağ tık menü ayrımı
@@ -68,7 +71,7 @@ func setup_player(char_data: Dictionary, theme_id: String = "hittite_palace") ->
 	floor_snap_length = 0.45
 	floor_max_angle = deg_to_rad(48.0)
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 4 # 4: ağaç, sütun, tezgâh gibi küçük engeller (bkz. ObstacleBuilder)
 	var style: String = char_data.get("costume_style", "hittite_ruler")
 
 	if rig:
@@ -247,6 +250,7 @@ func _raycast_screen_pos(screen_pos: Vector2) -> Dictionary:
 	var to := from + camera_3d.project_ray_normal(screen_pos) * 340.0
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.exclude = [get_rid()]
+	query.collision_mask = 1 | 2
 	return space.intersect_ray(query)
 
 
@@ -395,11 +399,11 @@ func _physics_process(delta: float) -> void:
 							rig.rotation.y = atan2(face_d.x, face_d.z)
 					interaction_requested.emit(arrived_target)
 			else:
-				move_dir = to_dest.normalized()
+				move_dir = _steer_around_obstacles(to_dest.normalized(), delta)
 				# Engel takılma koruması
 				if global_position.distance_to(last_pos_check) < 0.03:
 					stuck_timer += delta
-					if stuck_timer > 0.75:
+					if stuck_timer > 1.5:
 						cancel_click_navigation()
 						stuck_timer = 0.0
 				else:
@@ -427,6 +431,7 @@ func _physics_process(delta: float) -> void:
 	cam_distance = lerpf(cam_distance, target_cam_distance, clampf(10.0 * delta, 0.0, 1.0))
 	_update_camera_transform()
 
+	_try_step_up(delta)
 	move_and_slide()
 
 	global_position.x = clampf(global_position.x, -city_bounds_limit, city_bounds_limit)
@@ -442,6 +447,35 @@ func _physics_process(delta: float) -> void:
 	CharacterMeshBuilder.animate_rig(rig, anim_time, horiz_speed / maxf(walk_speed, 1.0))
 
 	_update_compass_and_proximity()
+
+
+## Tıklayarak yürürken önüne engel çıkarsa duvar boyunca kayarak çevresinden dolaşır.
+func _steer_around_obstacles(want: Vector3, delta: float) -> Vector3:
+	detour_timer -= delta
+	if is_on_wall():
+		var n := get_wall_normal()
+		n.y = 0.0
+		n = n.normalized()
+		if n.length_squared() > 0.5 and want.dot(n) < -0.15:
+			var tangent := Vector3(-n.z, 0.0, n.x)
+			if detour_timer <= -0.6 or detour_side == 0.0:
+				detour_side = 1.0 if tangent.dot(want) >= 0.0 else -1.0
+			detour_dir = (tangent * detour_side - n * 0.08).normalized()
+			detour_timer = 0.28
+	return detour_dir if detour_timer > 0.0 else want
+
+
+## Basamak, köprü ve iskele gibi yarım metreye kadar yükseltilere takılmadan çıkar.
+func _try_step_up(delta: float) -> void:
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if not is_on_floor() or motion.length_squared() < 0.0001 or not test_move(global_transform, motion):
+		return
+	var ahead := motion.normalized() * maxf(motion.length(), 0.22)
+	for h in [0.25, 0.48]:
+		var raised := global_transform.translated(Vector3.UP * h)
+		if not test_move(global_transform, Vector3.UP * h) and not test_move(raised, ahead):
+			global_position.y += h
+			return
 
 
 func _update_compass_and_proximity() -> void:

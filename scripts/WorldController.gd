@@ -3,6 +3,8 @@ extends Node3D
 
 const CityArchitect3D = preload("res://scripts/CityArchitect3D.gd")
 const RemotePlayer3D = preload("res://scripts/RemotePlayer3D.gd")
+const ObstacleBuilder = preload("res://scripts/ObstacleBuilder.gd")
+const CharacterStories = preload("res://scripts/CharacterStories.gd")
 const CustomContent = preload("res://scripts/CustomContent.gd")
 
 ## 12 Karaktere Özel Devasa (320x320m) Şehir, Online Çok Oyunculu 3D Senkronizasyon, Hızlı Seyahat ve Pazar/Görev Yöneticisi
@@ -22,6 +24,11 @@ signal nearby_prompt_updated(text: String, visible_flag: bool)
 signal current_zone_changed(zone_label: String)
 signal era_victory_achieved()
 signal history_erased(failure_reason: String)
+
+## Bu kadar riskli karar alan karakter tarihten silinir. Her karakterin 3 karar anı vardır.
+const MAX_RISKY_DECISIONS := 3
+## Riskli kararların zararı bu kadar katlanır.
+const RISK_DAMAGE := 1.4
 
 var world_env: WorldEnvironment
 var sky_mat: ProceduralSkyMaterial
@@ -44,6 +51,9 @@ var net_sync_timer: float = 0.0
 var active_quests: Array = []
 var current_quest_index: int = 0
 var mission_running: bool = false
+var risky_decisions: int = 0
+var activity_progress: int = 0
+var activity_ready: bool = false
 var dialogue_paused: bool = false
 var last_zone_name: String = ""
 var ambient_chatter_timer: float = 3.0
@@ -55,6 +65,7 @@ var prod_cooldown: float = 0.0
 func _ready() -> void:
 	_setup_environment_and_sun()
 	GameData.market_changed.connect(_sync_stall_3d_goods)
+	GameData.activity_done.connect(_on_activity_done)
 	MultiplayerManager.players_roster_changed.connect(_sync_remote_player_nodes)
 	MultiplayerManager.remote_transform_received.connect(_on_remote_transform_received)
 	MultiplayerManager.chat_message_received.connect(_on_network_chat_bubble)
@@ -166,6 +177,9 @@ func load_active_era_mission() -> void:
 	market_offer_timer = 9.0
 	market_weather_timer = 28.0
 	prod_cooldown = 0.0
+	risky_decisions = 0
+	activity_progress = 0
+	activity_ready = false
 
 	if stage_container != null:
 		stage_container.queue_free()
@@ -191,7 +205,8 @@ func load_active_era_mission() -> void:
 
 	world_refs = WorldBuilder3D.build_character_world(stage_container, era, ch)
 	var layout: Dictionary = world_refs["layout"]
-	WorldBuilder3D.apply_irrigation_level(world_refs, 0.0)
+	ObstacleBuilder.build(stage_container, theme_id)
+	WorldBuilder3D.apply_irrigation_level(world_refs, 0.5 if GameData.free_mode else 0.0)
 	_spawn_living_atmosphere()
 
 	var candidates: Array[Node3D] = []
@@ -322,7 +337,8 @@ func load_active_era_mission() -> void:
 	_sync_remote_player_nodes()
 
 	active_quests.clear()
-	for raw_q in ch.get("quests", []):
+	var quest_defs: Array = [] if GameData.free_mode else CharacterStories.arrange_quests(char_id, ch.get("quests", []))
+	for raw_q in quest_defs:
 		var q_copy: Dictionary = (raw_q as Dictionary).duplicate(true)
 		q_copy["hud_hint"] = GameData.localize_text_for_civilization(str(q_copy.get("hud_hint", "")), char_id)
 		if q_copy.has("prompt"):
@@ -457,6 +473,7 @@ func _spawn_moving_city_population(era: Dictionary, roster: Dictionary, theme_id
 	var hub := Vector3(0.0, 0.0, 0.0)
 
 	var civ_villagers: Array = roster.get("villagers", [])
+	var street_lines: Array = CharacterStories.get_story(str(GameData.get_selected_character().get("id", ""))).get("sokak", [])
 	var route_templates := [
 		{
 			"costume_style": "villager_water_carrier",
@@ -535,6 +552,9 @@ func _spawn_moving_city_population(era: Dictionary, roster: Dictionary, theme_id
 		var civ_v: Dictionary = civ_villagers[idx % max(1, civ_villagers.size())] if not civ_villagers.is_empty() else {"name": "Şehir Sakini", "role": "Yurttaş"}
 		var suffix := "" if idx < civ_villagers.size() else " (Lonca)"
 		tpl["name"] = str(civ_v["name"]) + suffix
+		if not street_lines.is_empty():
+			# Her sakin, bu şehre özgü farklı bir konuşma ile başlar
+			tpl["lines"] = [street_lines[idx % street_lines.size()], tpl["lines"][idx % 2]]
 		tpl["role_title"] = "%s • %s" % [layout.get("city_name", roster.get("civ_title", "")), civ_v["role"]]
 		tpl["bio_note"] = "%s büyük şehrinde yaşayan ve caddeleri dolaşan dönem insanı." % layout.get("city_name", "Şehir")
 
@@ -658,9 +678,16 @@ func _process(delta: float) -> void:
 	if dialogue_paused:
 		return
 
+	if activity_ready:
+		_complete_activity()
+		return
+
 	if GameData.tick_farm(delta):
 		status_toast.emit("🌾 Tarladaki ekin olgunlaştı! Hasat edebilirsin.")
 		WorldBuilder3D.apply_irrigation_level(world_refs, maxf(0.55, float(current_quest_index) / maxf(float(active_quests.size()), 1.0)))
+
+	if GameData.free_mode:
+		return
 
 	var era := GameData.get_current_era()
 	var drains: Dictionary = era.get("drain_rates", {"water": 0.42, "food": 0.36, "order": 0.25})
@@ -679,7 +706,7 @@ func _process(delta: float) -> void:
 
 
 func _check_extinction_conditions() -> void:
-	if not mission_running:
+	if not mission_running or GameData.free_mode:
 		return
 
 	if GameData.water <= 0.01:
@@ -732,6 +759,16 @@ func _on_player_interaction_requested(target_node: Node3D) -> void:
 			speech_bubble_triggered.emit(inter, inter.display_label, inter.inspect_desc, 4.5)
 			return
 
+	if GameData.free_mode:
+		if target_node is NPC3D:
+			var free_npc := target_node as NPC3D
+			free_npc.face_towards(player.global_position)
+			speech_bubble_triggered.emit(free_npc, free_npc.npc_name, _street_line(free_npc), 4.5)
+		elif target_node is Interactable3D:
+			var free_obj := target_node as Interactable3D
+			speech_bubble_triggered.emit(free_obj, free_obj.display_label, free_obj.inspect_desc, 4.5)
+		return
+
 	if current_quest_index >= active_quests.size():
 		return
 
@@ -753,7 +790,8 @@ func _on_player_interaction_requested(target_node: Node3D) -> void:
 				"role_title": npc.role_title
 			}, step)
 		else:
-			speech_bubble_triggered.emit(npc, npc.npc_name, "Önce aktif görev adımını tamamlamalısın; pusula okunu veya mini-haritayı takip et!", 4.2)
+			speech_bubble_triggered.emit(npc, npc.npc_name, _street_line(npc), 4.2)
+			status_toast.emit("📜 Sıradaki görev: %s" % str(step.get("hud_hint", "")))
 
 	elif target_node is Interactable3D:
 		var obj := target_node as Interactable3D
@@ -775,6 +813,58 @@ func _on_player_interaction_requested(target_node: Node3D) -> void:
 			)
 		else:
 			status_toast.emit("%s şu an sırasını bekliyor. Önce aktif görev adımını tamamla!" % obj.display_label)
+
+
+## Görev kişileri sırası gelmediğinde de şehre özgü bir şey söyler.
+func _street_line(npc: NPC3D) -> String:
+	if npc.is_ambient:
+		return npc.get_random_ambient_line()
+	var lines: Array = CharacterStories.get_story(str(GameData.get_selected_character().get("id", ""))).get("sokak", [])
+	return npc.get_random_ambient_line() if lines.is_empty() else str(lines[randi() % lines.size()])
+
+
+func _on_activity_done(event: String) -> void:
+	if not mission_running or activity_ready or current_quest_index >= active_quests.size():
+		return
+	var step: Dictionary = active_quests[current_quest_index]
+	if step.get("type") != "activity" or step.get("event") != event:
+		return
+	activity_progress += 1
+	if activity_progress >= int(step.get("count", 1)):
+		activity_ready = true # Açık pencere (balık, tarla, sandık) kapanınca tamamlanır
+		status_toast.emit("✔ Görev tamam! Pencereyi kapatınca ilerleyeceksin.")
+	else:
+		status_toast.emit("📜 Görev ilerlemesi: %d / %d" % [activity_progress, int(step["count"])])
+
+
+func _complete_activity() -> void:
+	activity_ready = false
+	activity_progress = 0
+	var step: Dictionary = active_quests[current_quest_index]
+	var dw := float(step["water"])
+	var df := float(step["food"])
+	var do_val := float(step["order"])
+	_apply_stat_deltas(dw, df, do_val)
+	set_dialogue_pause(true)
+	object_action_completed.emit(step["action_title"], step["action_desc"], {"water": int(dw), "food": int(df), "order": int(do_val)})
+
+
+## Riskli karar: zararı katlanır, ikinci tur (telafi) hakkı verilmez ve sayaç artar.
+func apply_risky_choice(ch_opt: Dictionary) -> Dictionary:
+	risky_decisions += 1
+	var harsh := ch_opt.duplicate()
+	for k in ["water", "food", "order"]:
+		var v := float(harsh.get(k, 0))
+		harsh[k] = roundf(v * RISK_DAMAGE) if v < 0.0 else v
+	return apply_complex_dialogue_choice(harsh)
+
+
+func is_doomed_by_risk() -> bool:
+	return risky_decisions >= MAX_RISKY_DECISIONS
+
+
+func erase_by_risk() -> void:
+	_trigger_history_erased("ÜST ÜSTE ALINAN RİSKLİ KARARLAR HALKIN SON GÜVENİNİ DE BİTİRDİ! Kimse artık senin sözünle hareket etmiyor; şehir dağıldı ve adın tarihten silindi.")
 
 
 func apply_complex_dialogue_choice(ch_opt: Dictionary) -> Dictionary:
