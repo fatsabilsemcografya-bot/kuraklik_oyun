@@ -208,7 +208,7 @@ void fragment() {
 	mat.set_shader_parameter("tex_dry", load_tex(TEX_NATURAL_EARTH))
 	mat.set_shader_parameter("tex_fertile", load_tex(TEX_FERTILE_SOIL))
 	mat.set_shader_parameter("tex_rock", load_tex(TEX_ANCIENT_STONE))
-	mat.set_shader_parameter("dry_tint", dry_tint.lerp(Color(0.95, 0.91, 0.84), 0.55))
+	mat.set_shader_parameter("dry_tint", dry_tint)
 	mat.set_shader_parameter("coastal_mode", 1.0 if is_coastal else 0.0)
 	return mat
 

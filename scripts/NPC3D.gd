@@ -29,6 +29,11 @@ var quest_ring: MeshInstance3D
 var hover_ring: MeshInstance3D
 var anim_time: float = 0.0
 var bubble_cooldown: float = 0.0
+var leg_time: float = 0.0
+var dist_budget: float = 60.0
+var avoid_dir: Vector3 = Vector3.ZERO
+var avoid_timer: float = 0.0
+var avoid_side: float = 1.0
 
 
 func setup(id_str: String, data: Dictionary, ambient_only: bool = false, theme_id: String = "hittite_palace") -> void:
@@ -67,7 +72,8 @@ func setup(id_str: String, data: Dictionary, ambient_only: bool = false, theme_i
 	col.position = Vector3(0.0, 0.96, 0.0)
 	add_child(col)
 
-	rig = CharacterMeshBuilder.build_character(costume_style)
+	rig = CharacterMeshBuilder.build_character(costume_style, look_id())
+	rig.rotation.y = deg_to_rad(float(data.get("yaw", 0.0)))
 	add_child(rig)
 
 	# Zarif bronz-altın üzerine gelme (hover) halkası
@@ -101,6 +107,11 @@ func setup(id_str: String, data: Dictionary, ambient_only: bool = false, theme_i
 		quest_ring.position = Vector3(0.0, 0.04, 0.0)
 		quest_ring.visible = false
 		add_child(quest_ring)
+
+
+## Kişinin görünüş numarası (pazar penceresindeki model de aynı kişiyi gösterir)
+func look_id() -> int:
+	return hash(npc_name)
 
 
 func set_quest_highlight(active: bool) -> void:
@@ -145,15 +156,21 @@ func _process(delta: float) -> void:
 			to_wp.y = 0.0
 			var dist := to_wp.length()
 			if dist < 0.35:
+				leg_time = 0.0
 				current_wp_idx = (current_wp_idx + 1) % waypoints.size()
 				wait_timer = 1.8 + float((current_wp_idx + absi(hash(npc_id))) % 3) * 0.9
 			else:
-				var dir := to_wp / dist
+				var dir := _avoid_obstacles(to_wp / dist, delta)
+				leg_time += delta
+				if leg_time > dist_budget or (dir == Vector3.ZERO and dist < 3.0):
+					# Durak bir engelin içinde kaldıysa sıradakine geç
+					leg_time = 0.0
+					current_wp_idx = (current_wp_idx + 1) % waypoints.size()
 				position.x += dir.x * walk_speed * delta
 				position.z += dir.z * walk_speed * delta
 				position.y = WorldBuilder3D.sample_height(position.x, position.z, terrain_theme)
-				moving_ratio = 0.85
-				if rig:
+				moving_ratio = 0.85 if dir != Vector3.ZERO else 0.0
+				if rig and dir != Vector3.ZERO:
 					var target_yaw := atan2(dir.x, dir.z)
 					rig.rotation.y = lerp_angle(rig.rotation.y, target_yaw, 7.5 * delta)
 
@@ -163,6 +180,36 @@ func _process(delta: float) -> void:
 		quest_marker.position.y = 2.48 + sin(anim_time * 3.8) * 0.11
 		var pulse := 1.0 + sin(anim_time * 3.8) * 0.07
 		quest_ring.scale = Vector3(pulse, 1.0, pulse)
+
+
+## Duvar ve ağaçların içinden geçmemek için önünü yoklar; doluysa en yakın boş yöne sapar.
+func _avoid_obstacles(want: Vector3, delta: float) -> Vector3:
+	avoid_timer -= delta
+	if avoid_timer > 0.0:
+		return avoid_dir
+	avoid_timer = 0.15
+	for deg in [0.0, 30.0, 60.0, 90.0, 120.0, 150.0]:
+		for side in [avoid_side, -avoid_side]:
+			var d := want.rotated(Vector3.UP, deg_to_rad(deg * side))
+			if _is_way_clear(d):
+				avoid_side = side
+				avoid_dir = d
+				if deg >= 60.0:
+					avoid_timer = 0.6
+				return d
+	avoid_dir = Vector3.ZERO
+	return avoid_dir
+
+
+func _is_way_clear(dir: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var side := Vector3(-dir.z, 0.0, dir.x) * 0.4
+	for off in [Vector3.ZERO, side, -side]:
+		var from: Vector3 = global_position + Vector3(0.0, 0.8, 0.0) + off
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 1.5, 1 | 4, [get_rid()])
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
 
 
 func face_towards(target_pos: Vector3) -> void:

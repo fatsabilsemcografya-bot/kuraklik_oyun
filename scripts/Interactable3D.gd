@@ -7,6 +7,7 @@ const RealisticShaders = preload("res://scripts/RealisticShaders.gd")
 ## Kalıcı 3D yazı kalabalığı kaldırıldı; fare hover halkası, sağ tık menüsü ve yumuşak işaretçilerle çalışır.
 
 var object_id: String = ""
+var action_id: String = "" # Etkileşimde açılacak pencere; varsayılan object_id, Test Ekranı eklemelerinde yapı türüne göre
 var display_label: String = ""
 var inspect_desc: String = ""
 var structure_type: String = "urartu_quarry_canal"
@@ -26,6 +27,7 @@ var anim_time: float = 0.0
 
 func setup(id_str: String, data: Dictionary, mat_stone: Material, mat_water: Material, theme_id: String = "hittite_palace") -> void:
 	object_id = id_str
+	action_id = id_str
 	display_label = data.get("label", "Su Yapısı")
 	inspect_desc = data.get("desc", "Kuraklıkla mücadele kapsamında inşa edilmiş tarihsel dönem yapısı.")
 	structure_type = data.get("type", "urartu_quarry_canal")

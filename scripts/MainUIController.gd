@@ -5,6 +5,10 @@ const RemotePlayer3D = preload("res://scripts/RemotePlayer3D.gd")
 
 ## Ana Oyun Akışı, Büyük Şehir Radarı, Online Çok Oyunculu Lobi/Sohbet, Parşömen Konuşma Balonları ve Grid Envanter Yöneticisi
 
+const SimWindow = preload("res://scripts/SimWindow.gd")
+
+var sim_window: SimWindow
+var lbl_clock: Label
 var world_controller: WorldController
 var ui_layer: CanvasLayer
 
@@ -154,7 +158,18 @@ var hud_chat_log: RichTextLabel
 var hud_chat_input: LineEdit
 
 
+## Tarayıcıda sistem yazı tipleri olmadığı için simge ve emojiler oyunla birlikte gelir.
+## Koda yeni bir emoji eklenirse assets/fonts altındaki yazı tiplerine de eklenmelidir.
+func _add_web_symbol_fonts() -> void:
+	var fallbacks: Array[Font] = []
+	for path in ["res://assets/fonts/simge_web.ttf", "res://assets/fonts/emoji_web.ttf"]:
+		fallbacks.append(load(path))
+	ThemeDB.fallback_font.fallbacks = fallbacks
+
+
 func _ready() -> void:
+	if OS.has_feature("web"):
+		_add_web_symbol_fonts()
 	world_controller = WorldController.new()
 	world_controller.name = "WorldController"
 	add_child(world_controller)
@@ -203,11 +218,19 @@ func _ready() -> void:
 	_build_farm_window()
 	_build_online_window()
 	_build_modal_layer()
+	sim_window = SimWindow.new()
+	ui_layer.add_child(sim_window)
+	sim_window.setup(self, world_controller)
+	world_controller.work_requested.connect(sim_window.open_work)
+	world_controller.vendor_opened.connect(sim_window.open_vendor)
+	world_controller.talk_opened.connect(_on_talk_opened)
 
 	_show_screen("menu")
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if sim_window and sim_window.is_open():
+		return
 	if hud_screen and hud_screen.visible and not modal_backdrop.visible:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
 			if online_backdrop and online_backdrop.visible:
@@ -270,6 +293,7 @@ func _process(delta: float) -> void:
 
 	if city_minimap and hud_screen and hud_screen.visible:
 		city_minimap.queue_redraw()
+		lbl_clock.text = world_controller.day_night.clock_text()
 
 	_update_projected_speech_and_hover(delta)
 
@@ -517,15 +541,15 @@ func _on_hover_entity_updated(entity: Node3D) -> void:
 		hover_pill_lbl.text = "%s%s  •  %s" % [badge, n.npc_name, n.role_title]
 	elif entity is Interactable3D:
 		var o := entity as Interactable3D
-		if o.object_id == "home_chest":
+		if o.action_id == "home_chest":
 			hover_pill_lbl.text = "🧰 %s  •  Ev Stoğu & 4x4 Sandık" % o.display_label
-		elif o.object_id == "player_market_stall":
+		elif o.action_id == "player_market_stall":
 			hover_pill_lbl.text = "⚖ %s  •  Satış & Pazarlık" % o.display_label
-		elif o.object_id == "fishing_spot":
+		elif o.action_id == "fishing_spot":
 			hover_pill_lbl.text = "🎣 %s  •  Fare & Klavye ile Balık Tut" % o.display_label
-		elif o.object_id == "farm_plot_station":
+		elif o.action_id == "farm_plot_station":
 			hover_pill_lbl.text = "🌾 %s  •  Ürün Seç, Sula & Hasat Et" % o.display_label
-		elif o.object_id == "production_bench":
+		elif o.action_id == "production_bench":
 			hover_pill_lbl.text = "⚒ %s  •  Ürün Üret" % o.display_label
 		else:
 			var q_tag := "★ " if o.is_quest_target else ""
@@ -534,7 +558,7 @@ func _on_hover_entity_updated(entity: Node3D) -> void:
 
 
 func _on_right_click_menu_opened(target_node: Node3D, screen_pos: Vector2, world_pos: Vector3) -> void:
-	if modal_backdrop.visible or storage_backdrop.visible or market_backdrop.visible or offer_backdrop.visible or fishing_backdrop.visible or farm_backdrop.visible:
+	if sim_window.is_open() or modal_backdrop.visible or storage_backdrop.visible or market_backdrop.visible or offer_backdrop.visible or fishing_backdrop.visible or farm_backdrop.visible:
 		return
 
 	for c in context_vbox.get_children():
@@ -573,15 +597,15 @@ func _on_right_click_menu_opened(target_node: Node3D, screen_pos: Vector2, world
 		context_vbox.add_child(o_title)
 
 		var btn_act := Button.new()
-		if obj.object_id == "home_chest":
+		if obj.action_id == "home_chest":
 			btn_act.text = "🧰 Ev Sandığı & Stoğu Aç"
-		elif obj.object_id == "player_market_stall":
+		elif obj.action_id == "player_market_stall":
 			btn_act.text = "⚖ Pazar Tezgâhını Aç"
-		elif obj.object_id == "fishing_spot":
+		elif obj.action_id == "fishing_spot":
 			btn_act.text = "🎣 Olta At (Balık Tut)"
-		elif obj.object_id == "farm_plot_station":
+		elif obj.action_id == "farm_plot_station":
 			btn_act.text = "🌾 Tarla İşle ve Ürün Seç"
-		elif obj.object_id == "production_bench":
+		elif obj.action_id == "production_bench":
 			btn_act.text = "⚒ Yanına Yürü ve Ürün Üret"
 		else:
 			btn_act.text = "⚒ Yanına Yürü ve Müdahale Et"
@@ -942,10 +966,7 @@ func _handle_grid_slot_right_click(is_chest: bool, slot_idx: int) -> void:
 			if GameData.transfer_inventory_to_chest(slot_idx):
 				selected_slot_index = -1
 		else:
-			var msg := GameData.use_inventory_item(slot_idx)
-			if msg != "":
-				_show_toast("🎒 " + msg)
-			selected_slot_index = -1
+			_use_item_in_simulation(slot_idx)
 
 
 func _refresh_item_inspector_bar() -> void:
@@ -989,10 +1010,19 @@ func _on_transfer_selected_item_pressed() -> void:
 func _on_use_selected_item_pressed() -> void:
 	if selected_slot_index < 0 or selected_slot_is_chest:
 		return
-	var msg := GameData.use_inventory_item(selected_slot_index)
-	if msg != "":
-		_show_toast("✨ " + msg)
-	_refresh_storage_grids_ui()
+	_use_item_in_simulation(selected_slot_index)
+
+
+## Eşya artık anında tükenmez: yeme, içme veya kullanma sahnesi açılır.
+func _use_item_in_simulation(slot_idx: int) -> void:
+	selected_slot_index = -1
+	var entry = GameData.inventory_slots[slot_idx]
+	if entry == null:
+		return
+	if not bool(GameData.get_item_def(entry["id"]).get("usable", false)):
+		_show_toast("🎒 " + GameData.use_inventory_item(slot_idx))
+		return
+	sim_window.open_use(slot_idx, _refresh_storage_grids_ui)
 
 
 # =============================================================================
@@ -1121,12 +1151,25 @@ func _build_menu_screen() -> void:
 	)
 	btn_box.add_child(btn_browse)
 
+	var btn_free := Button.new()
+	btn_free.text = "🕊   Serbest Alan (Süresiz, Görevsiz Gezinti)"
+	btn_free.custom_minimum_size = Vector2(360, 48)
+	_style_button(btn_free, Color(0.14, 0.26, 0.34, 0.95), Color(0.46, 0.78, 0.94), 15, 16)
+	btn_free.pressed.connect(func():
+		GameData.reset_campaign()
+		GameData.free_mode = true
+		allow_free_era_browse = true
+		_open_character_select()
+	)
+	btn_box.add_child(btn_free)
+
 	var btn_online_menu := Button.new()
 	btn_online_menu.text = "🌐   Online Çok Oyunculu (Oda Kur / Katıl)"
 	btn_online_menu.custom_minimum_size = Vector2(360, 48)
 	_style_button(btn_online_menu, Color(0.14, 0.28, 0.22, 0.95), Color(0.46, 0.84, 0.66), 15, 16)
 	btn_online_menu.pressed.connect(_open_online_window)
 	btn_box.add_child(btn_online_menu)
+	btn_online_menu.visible = not OS.has_feature("web") # Tarayıcı oda kuramaz
 
 	var btn_help := Button.new()
 	btn_help.text = "📜   Oynanış Rehberi"
@@ -1498,6 +1541,11 @@ func _start_selected_character_mission() -> void:
 	var era := GameData.get_current_era()
 	hud_era_lbl.text = "%s (%s)" % [era["title"], era["dates"]]
 	world_controller.load_active_era_mission()
+	if GameData.free_mode:
+		lbl_quest_step.text = "🕊 SERBEST ALAN"
+		lbl_quest_hint.text = "Süre ve görev yok. Şehri gez, balık tut, tarla ek, üret, sat; istediğin zaman Menü'den çık."
+		_show_toast("Serbest Alan: kuraklık sayacı durdu, tarihten silinme yok. Keyfini çıkar!")
+		return
 	_show_toast("Evinin önünde başladın! Sol Tık ile yürü ve konuş, Sağ Tık ile menü aç, yanındaki Ev Sandığından erzaklarını yönet.")
 
 
@@ -1561,8 +1609,13 @@ func _build_hud_screen() -> void:
 	var timer_box := PanelContainer.new()
 	timer_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.11, 0.08, 0.95), Color(0.76, 0.56, 0.30), 12, 1, 9, 5))
 	top_hb.add_child(timer_box)
-	lbl_timer = _make_label("☀ 03:00", 13, Color(0.96, 0.88, 0.72), 1)
-	timer_box.add_child(lbl_timer)
+	lbl_timer = _make_label("⏳ 03:00", 13, Color(0.96, 0.88, 0.72), 1)
+	var time_vb := VBoxContainer.new()
+	time_vb.add_theme_constant_override("separation", 0)
+	timer_box.add_child(time_vb)
+	time_vb.add_child(lbl_timer)
+	lbl_clock = _make_label("", 11, Color(0.80, 0.86, 0.98), 1)
+	time_vb.add_child(lbl_clock)
 
 	var coin_box := PanelContainer.new()
 	coin_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.12, 0.08, 0.95), Color(0.82, 0.66, 0.34), 12, 1, 9, 5))
@@ -1612,6 +1665,7 @@ func _build_hud_screen() -> void:
 	_style_button(btn_online_hud, Color(0.14, 0.28, 0.22), Color(0.46, 0.84, 0.66), 12, 10, 8, 6)
 	btn_online_hud.pressed.connect(_open_online_window)
 	top_hb.add_child(btn_online_hud)
+	btn_online_hud.visible = not OS.has_feature("web")
 
 	var btn_retreat := Button.new()
 	btn_retreat.text = "🏛 Menü"
@@ -1683,6 +1737,7 @@ func _build_hud_screen() -> void:
 
 	# Sol Alt Canlı Online İttifak Sohbet Kutusu (Yazılan mesaj 3D karakterin üzerinde parşömen balonu da açar!)
 	hud_chat_panel = PanelContainer.new()
+	hud_chat_panel.visible = not OS.has_feature("web")
 	hud_chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hud_chat_panel.offset_left = 12
 	hud_chat_panel.offset_right = 338
@@ -1824,7 +1879,7 @@ func _on_stats_changed(w: float, f: float, o: float, t_left: float) -> void:
 		lbl_order.text = "%d%%" % int(round(o))
 	if lbl_timer:
 		var secs := int(ceil(t_left))
-		lbl_timer.text = "☀ %02d:%02d" % [secs / 60, secs % 60]
+		lbl_timer.text = "⏳ Süresiz" if GameData.free_mode else "⏳ %02d:%02d" % [secs / 60, secs % 60]
 
 
 func _on_current_zone_changed(zone_text: String) -> void:
@@ -1953,7 +2008,8 @@ func _on_dialogue_opened(npc_data: Dictionary, quest_step: Dictionary) -> void:
 			lock_hint = " (Çantada Yok)"
 
 		var btn := Button.new()
-		btn.text = "[%s]  %s%s" % [str(opt.get("tag", "Seçenek")), str(opt.get("text", "")), lock_hint]
+		var risk_note := " • Risk %d/%d" % [world_controller.risky_decisions + 1, world_controller.MAX_RISKY_DECISIONS] if opt.get("risky", false) else ""
+		btn.text = "[%s]  %s%s" % [str(opt.get("tag", "Seçenek")) + risk_note, str(opt.get("text", "")), lock_hint]
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.custom_minimum_size = Vector2(710, 48)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1964,7 +2020,90 @@ func _on_dialogue_opened(npc_data: Dictionary, quest_step: Dictionary) -> void:
 		choices_box.add_child(btn)
 
 
+## Riskli karardan sonra muhatap ikinci tura oturmaz; sonuç doğrudan yaşanır.
+## Tüccar, usta ve mahalle büyüğüyle tek turluk konuşma (seçeneklerin sırası her seferinde değişir)
+func _on_talk_opened(npc: NPC3D, step: Dictionary) -> void:
+	_clear_modal(Color(1.0, 0.82, 0.34))
+	modal_vbox.add_child(_make_label("💬 SOHBET  •  %s" % npc.role_title, 13, Color(1.0, 0.84, 0.36), 1))
+	modal_vbox.add_child(_make_label(npc.npc_name, 22, Color(1.0, 1.0, 1.0), 2))
+	var bubble_box := PanelContainer.new()
+	bubble_box.add_theme_stylebox_override("panel", _make_parchment_style(20, 14))
+	modal_vbox.add_child(bubble_box)
+	var ask := _make_ink_label(step["talk"][0], 16, Color(0.16, 0.10, 0.05))
+	ask.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ask.custom_minimum_size = Vector2(700, 0)
+	bubble_box.add_child(ask)
+	var order := [0, 1, 2]
+	order.shuffle()
+	for rank in order:
+		var btn := Button.new()
+		btn.text = step["talk"][rank + 1][0]
+		btn.set_meta("sira", rank)
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size = Vector2(710, 48)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_style_button(btn, Color(0.12, 0.18, 0.28), Color(0.76, 0.64, 0.34), 15, 14)
+		btn.pressed.connect(func(): _show_talk_outcome(npc, step, rank))
+		modal_vbox.add_child(btn)
+
+
+func _show_talk_outcome(npc: NPC3D, step: Dictionary, rank: int) -> void:
+	var d := world_controller.apply_talk_choice(step, rank)
+	var col: Color = [Color(0.45, 0.98, 0.70), Color(1.0, 0.86, 0.48), Color(1.0, 0.50, 0.40)][rank]
+	_clear_modal(col)
+	modal_vbox.add_child(_make_label(["✔ İYİ KARAR", "◈ İDARE EDER", "✖ KÖTÜ KARAR"][rank], 14, col, 1))
+	modal_vbox.add_child(_make_label(npc.npc_name, 22, Color(1.0, 1.0, 1.0), 2))
+	var body := _make_label(step["talk"][rank + 1][1], 17, Color(0.96, 0.97, 1.0), 1)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(700, 0)
+	modal_vbox.add_child(body)
+	modal_vbox.add_child(_make_label("Sonuç:  " + _format_deltas(d), 15, col, 1))
+	var btn := Button.new()
+	btn.text = "GÖREVE DEVAM ET  ➔"
+	btn.custom_minimum_size = Vector2(260, 46)
+	_style_button(btn, Color(0.12, 0.42, 0.56), Color(0.38, 0.88, 1.0), 15, 14)
+	btn.pressed.connect(func():
+		modal_backdrop.visible = false
+		world_controller.advance_quest_step_after_popup()
+	)
+	modal_vbox.add_child(btn)
+
+
+func _show_risky_outcome(opt: Dictionary) -> void:
+	var result := world_controller.apply_risky_choice(opt)
+	var speaker_name: String = str(active_dialogue_npc.get("name", "NPC"))
+	var doomed := world_controller.is_doomed_by_risk()
+	_clear_modal(Color(0.92, 0.24, 0.24))
+
+	modal_vbox.add_child(_make_label("✖ %s SENDEN YÜZ ÇEVİRDİ" % speaker_name.to_upper(), 19, Color(1.0, 0.45, 0.40), 2))
+	var rep := _make_label(str(result.get("reply", "")), 16, Color(1.0, 1.0, 1.0), 1)
+	rep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rep.custom_minimum_size = Vector2(700, 0)
+	modal_vbox.add_child(rep)
+	modal_vbox.add_child(_make_label("Etki:  " + _format_deltas(result), 15, Color(1.0, 0.62, 0.52), 1))
+
+	var left := world_controller.MAX_RISKY_DECISIONS - world_controller.risky_decisions
+	var warn_txt := "⚠ Halkın sabrı tükendi. Tarih senin hakkında kararını verdi." if doomed else "⚠ Riskli karar %d / %d — %d riskli karar daha alırsan TARİHTEN SİLİNİRSİN." % [world_controller.risky_decisions, world_controller.MAX_RISKY_DECISIONS, left]
+	modal_vbox.add_child(_make_label(warn_txt, 15, Color(1.0, 0.82, 0.40), 1))
+
+	var btn := Button.new()
+	btn.text = "TARİHİN HÜKMÜ  ➔" if doomed else "SONUCUNA KATLAN  ➔"
+	btn.custom_minimum_size = Vector2(240, 46)
+	_style_button(btn, Color(0.46, 0.14, 0.12), Color(0.94, 0.40, 0.36), 15, 14)
+	btn.pressed.connect(func():
+		modal_backdrop.visible = false
+		if doomed:
+			world_controller.erase_by_risk()
+		else:
+			world_controller.advance_quest_step_after_popup()
+	)
+	modal_vbox.add_child(btn)
+
+
 func _show_dialogue_turn2(turn1_opt: Dictionary) -> void:
+	if turn1_opt.get("risky", false):
+		_show_risky_outcome(turn1_opt)
+		return
 	var res1 := world_controller.apply_complex_dialogue_choice(turn1_opt)
 	var npc_name: String = str(active_dialogue_npc.get("name", "NPC"))
 	var npc_id: String = str(active_dialogue_npc.get("id", "npc_farmer"))
@@ -2189,11 +2328,11 @@ func _on_history_erased(failure_reason: String) -> void:
 func _show_how_to_play_modal() -> void:
 	_clear_modal(Color(0.38, 0.88, 1.0))
 
-	var hdr := _make_label("REHBER: TIKLAMAYLA İLERLEME, SAĞ TIK MENÜSÜ VE GRİDLİ EV SANDIĞI", 21, Color(0.45, 0.92, 1.0), 4)
+	var hdr := _make_label("REHBER: NASIL OYNANIR?", 21, Color(0.45, 0.92, 1.0), 4)
 	modal_vbox.add_child(hdr)
 
 	var txt := _make_label(
-		"• SOL TIKLA İLERLEME VE ETKİLEŞİM: Zeminde istediğiniz tepeye veya köy patikasına Sol Tıklayarak karakterinizi yürütebilirsiniz. Bir NPC'ye, iş yapısına veya ev sandığına Sol Tıklarsanız karakteriniz otomatik yanına yürür ve etkileşime geçer (WASD tuşları da aktiftir).\n\n• SAĞ TIK BAĞLAM PENCERESİ VE YUMUŞAK KONUŞMA BALONLARI: Karakterlerin üzerinde kalabalık yazılar yoktur. Köylülerin, görev NPC'lerinin veya yapıların üzerine Sağ Tıklayarak açılan yumuşak pencereden 'Konuş', 'Kimdir / İncele' veya 'Sandığı Aç' komutlarını verebilirsiniz.\n\n• 4x4 GRİDLİ EV SANDIĞI & 4x5 GRİDLİ ÇANTA: Konaklama alanınızdaki evin önünde bulunan Ev Sandığına (🧰) tıklayarak 4x4 sandık gridini ve 4x5 oyuncu çantasını yan yana açabilir, su amforalarını ve erzakları çantanıza alıp kullanabilirsiniz ([I] tuşu çantayı her yerde açar).",
+		"• YÜRÜME VE ETKİLEŞİM: Yere, bir kişiye ya da yapıya Sol Tıkla; karakterin yürür ve yanına varınca etkileşir. WASD ve [E] de çalışır. Sağ Tık seçenekleri gösterir.\n\n• GÖREVLER: Pusulayı izle. Her görevde şehrin başka bir yerindeki başka biri seni bekler; arada keşif, üretim ve alışveriş görevleri de vardır.\n\n• İŞ SİMÜLASYONU: Çalışırken işin nasıl yapılacağına sen karar verirsin. Yanlış karar su, gıda ya da düzen kaybettirir.\n\n• PAZAR: Tezgâhların başındaki satıcılarla sohbet et, pazarlık yap, satın al. Aldığını orada ya da çantandan ([I]) yiyip içebilirsin.\n\n• GECE VE GÜNDÜZ: Gündüz su hızlı, gece yavaş tükenir. Gece köylülerin bir kısmı evine çekilir.\n\n• RİSKLİ KARARLAR: Üç riskli karar alırsan tarihten silinirsin.",
 		15, Color(0.98, 0.98, 1.0), 3
 	)
 	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2852,11 +2991,12 @@ func _tick_fishing_minigame(delta: float) -> void:
 	if fish_progress >= 100.0:
 		fishing_active = false
 		var bonus_qty := 2 if fish_time_left >= 8.0 else 1
-		GameData.add_item_to_slots(GameData.inventory_slots, "salted_fish", bonus_qty)
+		GameData.add_item_to_grid(GameData.inventory_slots, "salted_fish", bonus_qty)
 		GameData.apply_resource_delta(0.0, 4.0 * float(bonus_qty), 1.0)
 		if bonus_qty > 1:
 			GameData.coins += 12
 		GameData.inventory_changed.emit()
+		GameData.activity_done.emit("balik")
 		var msg := "🐟 %dx Tuzlu Balık yakalandı! (+%d Gıda)" % [bonus_qty, bonus_qty * 4]
 		fish_status_lbl.text = msg + " — Tekrar olta atabilirsin."
 		_show_toast(msg)

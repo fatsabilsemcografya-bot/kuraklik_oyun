@@ -40,7 +40,8 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	_start_lan_listener()
+	if not OS.has_feature("web"): # Tarayıcıda yerel ağ dinlenemez
+		_start_lan_listener()
 
 
 func _start_lan_listener() -> void:
