@@ -481,14 +481,16 @@ func _update_compass_and_proximity() -> void:
 		elif current_nearest_target is Interactable3D:
 			var o := current_nearest_target as Interactable3D
 			var verb := "Müdahale Et"
-			if o.object_id == "home_chest":
+			if o.action_id == "home_chest":
 				verb = "Ev Sandığı & Stoğu"
-			elif o.object_id == "player_market_stall":
+			elif o.action_id == "player_market_stall":
 				verb = "Pazar Tezgâhı"
-			elif o.object_id == "fishing_spot":
+			elif o.action_id == "fishing_spot":
 				verb = "Balık Tut (Olta At)"
-			elif o.object_id == "farm_plot_station":
+			elif o.action_id == "farm_plot_station":
 				verb = "Tarla İşle & Ürün Seç"
-			elif o.object_id == "production_bench":
+			elif o.action_id == "production_bench":
 				verb = "Ürün Üret"
+			elif o.has_meta("custom_id"):
+				verb = "İncele"
 			nearby_target_changed.emit("%s  [E]" % verb, true)

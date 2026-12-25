@@ -3,6 +3,7 @@ extends Node3D
 
 const CityArchitect3D = preload("res://scripts/CityArchitect3D.gd")
 const RemotePlayer3D = preload("res://scripts/RemotePlayer3D.gd")
+const CustomContent = preload("res://scripts/CustomContent.gd")
 
 ## 12 Karaktere Özel Devasa (320x320m) Şehir, Online Çok Oyunculu 3D Senkronizasyon, Hızlı Seyahat ve Pazar/Görev Yöneticisi
 
@@ -291,6 +292,13 @@ func load_active_era_mission() -> void:
 			home_chest_node = obj
 		elif sid == "player_market_stall":
 			market_stall_node = obj
+
+	# 3b. Test Ekranında Eklenen Özel İçerikler (data/ozel_eklemeler.json)
+	for custom_node in CustomContent.spawn_for_character(stage_container, char_id, theme_id, world_refs):
+		if custom_node is NPC3D:
+			ambient_npcs.append(custom_node)
+		if custom_node is NPC3D or custom_node is Interactable3D:
+			candidates.append(custom_node)
 
 	# 4. Oyuncuyu Karakterin Kendi Konaklama Avlusunda Başlat
 	player = Player3D.new()
@@ -697,20 +705,21 @@ func _on_player_interaction_requested(target_node: Node3D) -> void:
 
 	if target_node is Interactable3D:
 		var inter := target_node as Interactable3D
-		if inter.object_id == "home_chest":
-			inter.set_chest_open(true)
+		if inter.action_id == "home_chest":
+			if inter == home_chest_node:
+				inter.set_chest_open(true)
 			home_chest_opened.emit(inter)
 			return
-		elif inter.object_id == "player_market_stall":
+		elif inter.action_id == "player_market_stall":
 			market_stall_opened.emit(inter)
 			return
-		elif inter.object_id == "fishing_spot":
+		elif inter.action_id == "fishing_spot":
 			fishing_spot_opened.emit(inter)
 			return
-		elif inter.object_id == "farm_plot_station":
+		elif inter.action_id == "farm_plot_station":
 			farm_station_opened.emit(inter)
 			return
-		elif inter.object_id == "production_bench":
+		elif inter.action_id == "production_bench":
 			if prod_cooldown > 0.0:
 				status_toast.emit("⏳ Yeni üretim için %.0f saniye bekle." % ceil(prod_cooldown))
 			else:
@@ -718,6 +727,9 @@ func _on_player_interaction_requested(target_node: Node3D) -> void:
 				if bool(res.get("ok", false)):
 					prod_cooldown = 5.0
 				status_toast.emit(str(res.get("msg", "")))
+			return
+		elif inter.has_meta("custom_id"):
+			speech_bubble_triggered.emit(inter, inter.display_label, inter.inspect_desc, 4.5)
 			return
 
 	if current_quest_index >= active_quests.size():

@@ -20,3 +20,11 @@
 ## Çalıştırma
 - **Godot Engine 4.x (4.7+ önerilir)** ile `project.godot` dosyasını açarak veya Windows üzerinde `OYUNU_BASLAT.bat` betiğini çalıştırarak doğrudan başlatabilirsiniz.
 - Ayrıntılı tasarım dokümanı için: [OYUN_TASARIM_BELGESI.md](OYUN_TASARIM_BELGESI.md)
+
+## Test Ekranı (oyuna ekleme yapma)
+`TEST_EKRANI.bat` dosyasını çalıştırın (veya Godot'da `scenes/TestEkrani.tscn` sahnesini açıp `F6`).
+- **Sol panel:** ağaç, bina, eşya, insan ve yapı seçin; adını, sözünü, yönünü ve boyutunu değiştirin.
+- **Sağ taraf:** değişiklikler oyunun canlı 3D önizlemesinde anında görünür. Haritaya tıklayarak ekleyin, sürükleyerek taşıyın.
+- **Oyunda Dene:** seçili karakterle gerçek oyunu, eklemelerinizle birlikte sağ tarafta başlatır.
+- **Yenile (F5):** `scripts/` veya `scenes/` içindeki bir dosya değişince düğme uyarı verir; basınca yeni kod yüklenir.
+- Eklemeler her karakterin şehrine ayrı ayrı `data/ozel_eklemeler.json` dosyasına otomatik kaydedilir ve asıl oyunda da görünür. Oyunu dışa aktarırken (export) kaynak filtresine `data/*.json` ekleyin.

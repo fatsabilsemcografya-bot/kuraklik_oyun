@@ -517,15 +517,15 @@ func _on_hover_entity_updated(entity: Node3D) -> void:
 		hover_pill_lbl.text = "%s%s  •  %s" % [badge, n.npc_name, n.role_title]
 	elif entity is Interactable3D:
 		var o := entity as Interactable3D
-		if o.object_id == "home_chest":
+		if o.action_id == "home_chest":
 			hover_pill_lbl.text = "🧰 %s  •  Ev Stoğu & 4x4 Sandık" % o.display_label
-		elif o.object_id == "player_market_stall":
+		elif o.action_id == "player_market_stall":
 			hover_pill_lbl.text = "⚖ %s  •  Satış & Pazarlık" % o.display_label
-		elif o.object_id == "fishing_spot":
+		elif o.action_id == "fishing_spot":
 			hover_pill_lbl.text = "🎣 %s  •  Fare & Klavye ile Balık Tut" % o.display_label
-		elif o.object_id == "farm_plot_station":
+		elif o.action_id == "farm_plot_station":
 			hover_pill_lbl.text = "🌾 %s  •  Ürün Seç, Sula & Hasat Et" % o.display_label
-		elif o.object_id == "production_bench":
+		elif o.action_id == "production_bench":
 			hover_pill_lbl.text = "⚒ %s  •  Ürün Üret" % o.display_label
 		else:
 			var q_tag := "★ " if o.is_quest_target else ""
@@ -573,15 +573,15 @@ func _on_right_click_menu_opened(target_node: Node3D, screen_pos: Vector2, world
 		context_vbox.add_child(o_title)
 
 		var btn_act := Button.new()
-		if obj.object_id == "home_chest":
+		if obj.action_id == "home_chest":
 			btn_act.text = "🧰 Ev Sandığı & Stoğu Aç"
-		elif obj.object_id == "player_market_stall":
+		elif obj.action_id == "player_market_stall":
 			btn_act.text = "⚖ Pazar Tezgâhını Aç"
-		elif obj.object_id == "fishing_spot":
+		elif obj.action_id == "fishing_spot":
 			btn_act.text = "🎣 Olta At (Balık Tut)"
-		elif obj.object_id == "farm_plot_station":
+		elif obj.action_id == "farm_plot_station":
 			btn_act.text = "🌾 Tarla İşle ve Ürün Seç"
-		elif obj.object_id == "production_bench":
+		elif obj.action_id == "production_bench":
 			btn_act.text = "⚒ Yanına Yürü ve Ürün Üret"
 		else:
 			btn_act.text = "⚒ Yanına Yürü ve Müdahale Et"
